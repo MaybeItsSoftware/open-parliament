@@ -1,3 +1,10 @@
+## [0.11.2](https://github.com/MaybeItsSoftware/open-parliament/compare/v0.11.1...v0.11.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **members:** fall back to cached roster when offline instead of crashing ([df50946](https://github.com/MaybeItsSoftware/open-parliament/commit/df509462789795988483bd9ac4dd9dd0aefd0e3f))
+
 ## [0.11.1](https://github.com/MaybeItsSoftware/open-parliament/compare/v0.11.0...v0.11.1) (2026-11-20)
 
 
