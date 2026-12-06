@@ -122,8 +122,19 @@ class MembersApiService {
 
   /// Fetches all active Members from the API, paginating automatically.
   ///
-  /// Returns an empty list on network failure (caller decides on retry logic).
+  /// Returns an empty list on network failure (e.g. the device is offline):
+  /// the caller then falls back to its cached copy. A failure part-way through
+  /// also yields an empty list, so a partial roster never replaces the cache.
   Future<List<Member>> fetchAllMembers() async {
+    try {
+      return await _fetchAllMembers();
+    } catch (e, st) {
+      _reportSilentFailure(e, st);
+      return const <Member>[];
+    }
+  }
+
+  Future<List<Member>> _fetchAllMembers() async {
     const int pageSize = 100;
     // The first page reports the total; the remaining pages (~73 for both
     // Houses) are then fetched several at a time instead of one after another,

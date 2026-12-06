@@ -514,17 +514,17 @@ class DateSelectorViewModel extends ChangeNotifier {
           ? Future.value(savedSpeeches)
           : _service.getSpeeches(date);
       final debatesFuture = _service.getDebatesForDate(date);
-      final membersFuture = _service.getMembers();
-      final speeches = await speechesFuture;
-      final debates = await debatesFuture;
       // Members come from the local cache; resolving party is best-effort and
-      // never blocks the feed if it's unavailable.
-      List<Member> members = const <Member>[];
-      try {
-        members = await membersFuture;
-      } catch (_) {
-        members = const <Member>[];
-      }
+      // never blocks the feed if it's unavailable. The error handler is
+      // attached up front so a failure here is never left unhandled when the
+      // speeches or debates fetch throws first.
+      final membersFuture = _service
+          .getMembers()
+          .catchError((Object _) => const <Member>[]);
+      // Await both together so neither future's error goes unobserved if the
+      // other one fails first.
+      final (speeches, debates) = await (speechesFuture, debatesFuture).wait;
+      final members = await membersFuture;
       final lookup = members.isEmpty ? null : MemberLookupIndex(members);
       return _assembleDebateFeed(debates, speeches, lookup);
     } catch (_) {

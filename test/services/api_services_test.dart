@@ -42,6 +42,21 @@ class _CapturingHttpClient extends http.BaseClient {
   }
 }
 
+/// Stub that fails every request the way an offline device does (DNS lookup
+/// failure surfaces as a [http.ClientException]).
+class _OfflineHttpClient extends http.BaseClient {
+  int calls = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    calls++;
+    throw http.ClientException(
+      "SocketException: Failed host lookup: '${request.url.host}'",
+      request.url,
+    );
+  }
+}
+
 http.Response _jsonResponse(Object body, {int statusCode = 200}) {
   return http.Response(
     jsonEncode(body),
@@ -112,6 +127,14 @@ void main() {
       final service = MembersApiService(client: stub);
       final members = await service.fetchAllMembers();
       expect(members, isEmpty);
+    });
+
+    test('fetchAllMembers returns empty list when offline', () async {
+      final stub = _OfflineHttpClient();
+      final service = MembersApiService(client: stub);
+      final members = await service.fetchAllMembers();
+      expect(members, isEmpty);
+      expect(stub.calls, greaterThan(0));
     });
 
     test('fetchAllMembers skips malformed items', () async {
