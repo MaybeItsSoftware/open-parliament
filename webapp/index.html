@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Parliament</title>
+  <meta name="description" content="Find your MP by postcode, see how they vote, what they say in Parliament, their written questions and declared interests.">
+  <meta name="theme-color" content="#006B3C">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><img src="icon.png" alt="" width="28" height="28"> Open Parliament</a>
+    <nav><a href="#/search">Hansard</a><a href="#/glossary">Glossary</a></nav>
+  </header>
+  <main id="app"><noscript>Open Parliament needs JavaScript.</noscript></main>
+  <dialog id="pop" aria-labelledby="pop-title">
+    <h2 id="pop-title"></h2>
+    <p></p>
+    <button type="button" data-close>Close</button>
+  </dialog>
+  <footer class="foot muted small">
+    Contains Parliamentary information licensed under the
+    <a href="https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/">Open Parliament Licence v3.0</a>.
+    Postcode data from <a href="https://postcodes.io">postcodes.io</a> (OGL). Not an official Parliament website.
+    · <a href="https://github.com/MaybeItsSoftware/open-parliament">Source</a>
+  </footer>
+</body>
+</html>
