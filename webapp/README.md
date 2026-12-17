@@ -20,7 +20,7 @@ Members, Commons Votes, Written Questions and postcodes.io send CORS headers, so
 
 ## Deploy
 
-Vercel project with **Root Directory = `webapp`**, no build command. `vercel.json` sets the region (London) and a strict Content-Security-Policy. Any static host plus one serverless function works.
+Live at https://openparliament.maybeitssoftware.co.uk (Vercel project `open-parliament-web` in the MaybeItsSoftware team, deployed from the CLI: `cd webapp && vercel deploy --prod`). DNS: `A openparliament 76.76.21.21` at Spaceship. Not git-connected on purpose: pushing to `main` here cuts an app release and store deploy. To connect git instead, set **Root Directory = `webapp`**, no build command. `vercel.json` sets the region (London) and a strict Content-Security-Policy. Any static host plus one serverless function works.
 
 ## Not yet
 
