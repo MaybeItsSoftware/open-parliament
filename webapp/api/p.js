@@ -1,5 +1,6 @@
 // Read-only relay for the UK Parliament APIs that send no CORS headers.
-// Vercel Node function: GET /api/p?url=<encoded https URL>.
+// GET /api/p?url=<encoded https URL>. The default export is the Node handler
+// (Vercel, dev-server.mjs); worker.js uses relay() on Cloudflare.
 // Only GET, only the hosts below, only JSON back. Everything else is refused.
 
 export const ALLOWED_HOSTS = new Set([
@@ -33,9 +34,13 @@ export async function relay(raw) {
       accept: "application/json",
       "user-agent": "OpenParliamentWeb/0.1 (+https://github.com/MaybeItsSoftware/open-parliament)",
     },
-    redirect: "error",
+    // Cloudflare Workers has no redirect: "error", so redirects are refused below.
+    redirect: "manual",
     signal: AbortSignal.timeout(20_000),
   });
+  if (upstream.type === "opaqueredirect" || (upstream.status >= 300 && upstream.status < 400)) {
+    return { status: 502, body: JSON.stringify({ error: "unexpected redirect" }) };
+  }
   const text = await upstream.text();
   if (text.length > MAX_BYTES) return { status: 502, body: JSON.stringify({ error: "too large" }) };
   return { status: upstream.status, body: text };

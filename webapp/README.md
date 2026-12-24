@@ -20,7 +20,11 @@ Members, Commons Votes, Written Questions and postcodes.io send CORS headers, so
 
 ## Deploy
 
-Live at https://openparliament.maybeitssoftware.co.uk (Vercel project `open-parliament-web` in the MaybeItsSoftware team, deployed from the CLI: `cd webapp && vercel deploy --prod`). DNS: `A openparliament 76.76.21.21` at Spaceship. Not git-connected on purpose: pushing to `main` here cuts an app release and store deploy. To connect git instead, set **Root Directory = `webapp`**, no build command. `vercel.json` sets the region (London) and a strict Content-Security-Policy. Any static host plus one serverless function works.
+Not git-connected on purpose: pushing to `main` here cuts an app release and store deploy.
+
+**Cloudflare Workers** (free): `cd webapp && npx wrangler@4.176.2 deploy`. `wrangler.jsonc` serves the static files, `worker.js` runs the relay and `_headers` sets the Content-Security-Policy. Attach the domain in the dashboard (Worker, Settings, Domains & Routes).
+
+**Vercel** (current, project `open-parliament-web`, MaybeItsSoftware team): `cd webapp && vercel deploy --prod`. `vercel.json` sets the region and the same policy. Remove it once Cloudflare serves the site.
 
 ## Not yet
 
