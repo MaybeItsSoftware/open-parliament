@@ -63,7 +63,7 @@ async function fetchRecord(id, onProgress) {
 }
 
 // ---------- pieces ----------
-function voteRow(r, { full = false } = {}) {
+function voteRow(r, { full = false, flag = true } = {}) {
   const pos = r.position ?? "No vote recorded";
   const cls = r.position === "Aye" ? "aye" : r.position === "No" ? "no" : "none";
   const party = r.party && r.party !== "Independent" ? r.parties[r.party] : null;
@@ -78,7 +78,7 @@ function voteRow(r, { full = false } = {}) {
         ${party ? `${esc(r.party)}: ${esc(party[0])} Aye, ${esc(party[1])} No.` : ""}
         <a href="${divisionUrl(r.id)}" target="_blank" rel="noopener">See who voted</a></p>
       ${missing >= 5 ? `<p class="small">Parliament's list of names for this division is ${missing} votes short, so this MP may have voted.</p>` : ""}
-      ${r.compared === "different" ? `<p class="small differed">Voted differently from most of their party</p>` : ""}
+      ${flag && r.compared === "different" ? `<p class="small differed">Voted differently from most of their party</p>` : ""}
     </div>
   </li>`;
 }
@@ -104,15 +104,19 @@ function subnav(id, current, t) {
     .join("")}</nav>`;
 }
 
-const summary = (t) => {
+const summary = (t, party) => {
+  if (!t.aye && !t.no && !t.teller) {
+    if (party === "Speaker") return `<p>The Speaker stays neutral and votes only to break a tie.</p>`;
+    if (party === "Sinn Féin") return `<p>Sinn Féin MPs don't take their seats in the Commons, so they don't vote.</p>`;
+  }
   const compared = t.same + t.different;
   return `<p>Voted in <strong>${t.total - t.none} of ${count(t.total, "division")}</strong> held while they were an MP since the July 2024 election.
     ${compared ? `Voted the same way as most of their party in ${t.same} of the ${compared} where the two can be compared.` : ""}
-    ${t.teller ? `Counted the votes as a teller in ${t.teller}.` : ""}</p>`;
+    ${t.teller ? `The total includes ${t.teller} where they counted the votes as a teller instead of voting.` : ""}</p>`;
 };
 
 // ---------- views ----------
-export async function renderVotes(box, id, sub = "") {
+export async function renderVotes(box, id, sub = "", party = "") {
   box.innerHTML = `<p class="muted" role="status">Loading every vote since July 2024…</p>`;
   const status = box.firstElementChild;
   let rows;
@@ -152,7 +156,7 @@ export async function renderVotes(box, id, sub = "") {
     const diff = rows.filter((r) => r.compared === "different");
     box.innerHTML = `${subnav(id, sub, t)}${stale}
       <p>These are votes where most others in the MP's party at the time went the other way. Parties often allow a free vote, and Parliament doesn't record which votes were free, so this list alone doesn't show defiance of the party.</p>
-      ${diff.length ? list(diff, { full: true }) : `<p class="muted">None since July 2024.</p>`}`;
+      ${diff.length ? list(diff, { full: true, flag: false }) : `<p class="muted">None since July 2024.</p>`}`;
     return;
   }
 
@@ -172,7 +176,7 @@ export async function renderVotes(box, id, sub = "") {
     return;
   }
 
-  box.innerHTML = `${subnav(id, "", t)}${stale}${summary(t)}
+  box.innerHTML = `${subnav(id, "", t)}${stale}${summary(t, party)}
     <table class="topics">
       <thead><tr><th scope="col">Topic</th><th scope="col">Voted in</th><th scope="col">Differed from party</th></tr></thead>
       <tbody>${byTopic(rows)

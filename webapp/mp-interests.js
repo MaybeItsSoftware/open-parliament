@@ -6,7 +6,7 @@ import { groupInterests, sum } from "./interests.js";
 const PAGE = 20; // The API's maximum.
 
 const TOTAL_LABEL = {
-  1: (t) => `${fmtMoney(t.amount)} received in ${count(t.count, "one-off payment")}`,
+  1: (t) => `${fmtMoney(t.amount)} declared in ${count(t.count, "one-off payment")}`,
   2: (t) => `${fmtMoney(t.amount)} across ${count(t.count, "entry", "entries")}`,
   3: (t) => `${fmtMoney(t.amount)} across ${count(t.count, "entry", "entries")}`,
   4: (t) => `${fmtMoney(t.amount)} paid for by others across ${count(t.count, "visit")}`,
@@ -16,7 +16,7 @@ const hours = (p) => (p.hours ? `${p.hours.toLocaleString("en-GB")} hours${p.hou
 
 function paymentRow(p) {
   const bits = [
-    p.expected ? `Expected ${fmtDate(p.date)}` : p.per ? `From ${fmtDate(p.date)}` : fmtDate(p.date),
+    p.expected ? `Due ${fmtDate(p.date)}, not declared as received` : p.per ? `From ${fmtDate(p.date)}` : fmtDate(p.date),
     hours(p),
     p.inKind ? "in kind" : "",
     p.donated ? "donated on" : "",
@@ -67,5 +67,5 @@ export async function renderInterests(id) {
         <ul class="plain">${c.entries.map(entryRow).join("")}</ul></section>`,
       )
       .join("")}
-    <p class="muted small">Totals add up one-off amounts still on the register, which can go back further than a year. Regular pay is shown as declared and isn't added in.</p>`;
+    <p class="muted small">Totals add up one-off amounts still on the register, which can go back further than a year. Payments not yet received and regular pay aren't added in.</p>`;
 }

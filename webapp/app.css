@@ -27,7 +27,7 @@ h3 { font-size: 1rem; margin: 0 0 4px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .error { color: var(--lords); }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--green); color: #fff; position: sticky; top: 0; z-index: 2; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: #006b3c; color: #fff; position: sticky; top: 0; z-index: 2; }
 .top a { color: #fff; text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .brand img { border-radius: 7px; }
@@ -122,3 +122,4 @@ dialog h2 { margin-top: 0; }
 .payments li { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: 12px; padding: 8px 0; font-size: 0.9rem; }
 button.quiet { background: transparent; color: var(--green-ink); margin: 16px 0; min-height: 48px; }
 :is(a, button, input, select, summary):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+mark { background: #ffe9a8; color: #1b1d1c; }

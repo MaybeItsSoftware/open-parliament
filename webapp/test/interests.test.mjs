@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { groupInterests, sum } from "../interests.js";
-import { groupByDebate } from "../speeches.js";
+import { excerpt, groupByDebate } from "../speeches.js";
 
 const F = (o) => Object.entries(o).map(([name, value]) => (Array.isArray(value) ? { name, value: null, values: value } : { name, value }));
 const item = (id, number, fields, extra = {}) => ({
@@ -66,4 +66,14 @@ test("speeches group by debate, in the order they were spoken, without repeats",
   const g = groupByDebate([s("B", 9, "b9"), s("B", 2, "b2"), s("A", 1, "a1"), s("B", 2, "b2")]);
   assert.deepEqual(g.map((x) => x.title), ["B", "A"]);
   assert.deepEqual(g[0].speeches.map((x) => x.ContributionExtId), ["b2", "b9"]);
+});
+
+test("a search excerpt shows the matching words even late in a long speech", () => {
+  const long = `${"filler words here ".repeat(80)}then Housing was mentioned ${"and more ".repeat(80)}`;
+  const [before, match, after] = excerpt(long, "housing");
+  assert.equal(match, "Housing");
+  assert.ok(before.startsWith("…") && after.endsWith("…"));
+  assert.ok((before + match + after).length < 480);
+  assert.deepEqual(excerpt("short speech", "nothing"), ["short speech", "", ""]);
+  assert.deepEqual(excerpt("on housing", "housing"), ["on ", "housing", ""]);
 });

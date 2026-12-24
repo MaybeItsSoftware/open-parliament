@@ -24,13 +24,24 @@ export const qs = (o) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
 export const stripTags = (s) => new DOMParser().parseFromString(String(s ?? ""), "text/html").body.textContent ?? "";
 
+const relayUrl = (url) => `/api/p?url=${encodeURIComponent(url)}`;
+const isParliament = (url) => /^https:\/\/[a-z-]+\.parliament\.uk\//.test(url);
+
+async function fetchJson(url) {
+  const r = await fetch(url, { headers: { accept: "application/json" } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
 export async function getJson(url) {
   if (cache.has(url)) return cache.get(url);
-  const relayed = RELAYED.some((h) => url.includes(`//${h}`));
-  const p = fetch(relayed ? `/api/p?url=${encodeURIComponent(url)}` : url, { headers: { accept: "application/json" } })
-    .then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
+  const direct = !RELAYED.some((h) => url.includes(`//${h}`));
+  const p = (direct ? fetchJson(url) : fetchJson(relayUrl(url)))
+    .catch((e) => {
+      // Parliament's CDN sometimes hands out a cached copy that was stored without
+      // its CORS header, which the browser blocks (fetch rejects with a TypeError).
+      if (direct && e instanceof TypeError && isParliament(url)) return fetchJson(relayUrl(url));
+      throw e;
     })
     .catch((e) => {
       cache.delete(url);

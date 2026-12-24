@@ -130,8 +130,12 @@ async function viewMember(id, tab = "votes", sub = "", params = new URLSearchPar
     </nav>
     <div id="tab" class="tab">${loading}</div>
     ${lords ? `<p class="muted small">Lords votes and Early Day Motions aren't shown yet.</p>` : ""}`;
+  // On a phone the tabs scroll sideways; keep the open one in view.
+  const bar = app.querySelector(".tabs");
+  const open = bar.querySelector('[aria-selected="true"]');
+  bar.scrollLeft = open.offsetLeft - bar.offsetLeft - (bar.clientWidth - open.offsetWidth) / 2;
   const box = document.getElementById("tab");
-  if (tab === "votes") return renderVotes(box, id, sub);
+  if (tab === "votes") return renderVotes(box, id, sub, m.latestParty?.name);
   if (tab === "speeches") return renderSpeechesTab(box, id, lords ? "Lords" : "Commons", params);
   try {
     const html = await TAB_RENDER[tab](id);

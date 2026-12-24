@@ -1,28 +1,29 @@
 // The Speeches tab: contributions grouped by debate, with a keyword filter.
 import { count, esc, failed, fmtDate, getJson, gloss, HANSARD, qs, stripTags } from "./lib.js";
-import { groupByDebate } from "./speeches.js";
+import { excerpt, groupByDebate } from "./speeches.js";
 
 const TAKE = 50;
-const SHORT = 420;
 
 const hansardUrl = (s) =>
   `https://hansard.parliament.uk/${encodeURIComponent(s.House)}/${s.SittingDate.slice(0, 10)}/debates/${encodeURIComponent(s.DebateSectionExtId)}/x#contribution-${encodeURIComponent(s.ContributionExtId)}`;
 const words = (s) => stripTags(s.ContributionTextFull ?? s.ContributionText ?? "").trim();
 
-function speech(s) {
+function speech(s, q) {
   const t = words(s);
-  if (t.length <= SHORT) return `<p class="speech">${gloss(t)}</p>`;
-  const cut = t.lastIndexOf(" ", SHORT);
-  return `<details class="more"><summary><span class="speech">${esc(t.slice(0, cut))}… <span class="link">Read all</span></span></summary><p class="speech">${gloss(t)}</p></details>`;
+  const [before, match, after] = excerpt(t, q);
+  if (before + match + after === t && !match) return `<p class="speech">${gloss(t)}</p>`;
+  const short = `${esc(before)}${match ? `<mark>${esc(match)}</mark>` : ""}${esc(after)}`;
+  if (before + match + after === t) return `<p class="speech">${short}</p>`;
+  return `<details class="more"><summary><span class="speech">${short} <span class="link">Read all</span></span></summary><p class="speech">${gloss(t)}</p></details>`;
 }
 
-function debate(g) {
+function debate(g, q) {
   const [first, ...rest] = g.speeches;
   return `<article class="debate">
     <h3>${gloss(g.title)}</h3>
     <p class="muted small">${fmtDate(g.date)}, ${esc(g.section)}. <a href="${esc(hansardUrl(first))}" target="_blank" rel="noopener">Read in Hansard</a></p>
-    ${speech(first)}
-    ${rest.length ? `<details><summary>${count(rest.length, "more contribution")} in this debate</summary>${rest.map(speech).join("")}</details>` : ""}
+    ${speech(first, q)}
+    ${rest.length ? `<details><summary>${count(rest.length, "more contribution")} in this debate</summary>${rest.map((s) => speech(s, q)).join("")}</details>` : ""}
   </article>`;
 }
 
@@ -59,7 +60,7 @@ export async function renderSpeechesTab(box, id, house, params) {
     }
     const left = r.TotalResultCount - all.length;
     out.innerHTML = `<p class="muted small">${count(r.TotalResultCount, "contribution")}${q ? ` matching "${esc(q)}"` : ""}, newest first.</p>
-      ${groupByDebate(all).map(debate).join("")}
+      ${groupByDebate(all).map((g) => debate(g, q)).join("")}
       ${left > 0 && r.Results.length ? `<button type="button" class="quiet" data-more>Show more</button>` : ""}`;
     out.querySelector("[data-more]")?.addEventListener("click", async (e) => {
       const b = e.currentTarget;
