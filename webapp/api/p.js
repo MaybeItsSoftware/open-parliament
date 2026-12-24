@@ -9,6 +9,10 @@ export const ALLOWED_HOSTS = new Set([
   "oralquestionsandmotions-api.parliament.uk",
   "bills-api.parliament.uk",
   "lordsvotes-api.parliament.uk",
+  // These normally allow direct calls; relayed only when a reply lacks its CORS header.
+  "members-api.parliament.uk",
+  "commonsvotes-api.parliament.uk",
+  "questions-statements-api.parliament.uk",
 ]);
 
 const MAX_BYTES = 2_000_000;

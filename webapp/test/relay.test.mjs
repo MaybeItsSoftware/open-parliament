@@ -6,6 +6,7 @@ import { checkTarget, relay } from "../api/p.js";
 test("allows the Parliament hosts that need relaying", () => {
   assert.ok(checkTarget("https://hansard-api.parliament.uk/search/contributions/Spoken.json?x=1").target);
   assert.ok(checkTarget("https://interests-api.parliament.uk/api/v1/Interests?MemberId=1").target);
+  assert.ok(checkTarget("https://members-api.parliament.uk/api/Members/172").target);
 });
 
 test("refuses anything else", () => {

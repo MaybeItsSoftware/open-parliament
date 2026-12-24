@@ -1,59 +1,15 @@
-import { GLOSSARY, withGlossary } from "./glossary.js";
-
-const MEMBERS = "https://members-api.parliament.uk/api";
-const VOTES = "https://commonsvotes-api.parliament.uk/data";
-const QUESTIONS = "https://questions-statements-api.parliament.uk/api";
-const HANSARD = "https://hansard-api.parliament.uk";
-const INTERESTS = "https://interests-api.parliament.uk/api/v1";
-const EDMS = "https://oralquestionsandmotions-api.parliament.uk";
-// These hosts send no CORS headers, so the browser goes through our relay.
-const RELAYED = ["hansard-api.", "interests-api.", "oralquestionsandmotions-api.", "bills-api.", "lordsvotes-api."];
+import { GLOSSARY } from "./glossary.js";
+import { EDMS, esc, failed, fmtDate, getJson, gloss, HANSARD, loading, MEMBERS, qs, QUESTIONS, setTitle, stripTags } from "./lib.js";
+import { renderInterests } from "./mp-interests.js";
+import { renderSpeechesTab } from "./mp-speeches.js";
+import { renderVotes, viewVotingRecords } from "./mp-votes.js";
 
 const app = document.getElementById("app");
-const cache = new Map();
 
-// ---------- helpers ----------
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const gloss = (s) => withGlossary(String(s ?? ""), esc);
-const fmtDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
-const qs = (o) =>
-  new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
-const stripTags = (s) => {
-  const d = document.createElement("div");
-  d.innerHTML = String(s ?? "");
-  return d.textContent ?? "";
-};
-
-async function getJson(url) {
-  if (cache.has(url)) return cache.get(url);
-  const relayed = RELAYED.some((h) => url.includes(`//${h}`));
-  const p = fetch(relayed ? `/api/p?url=${encodeURIComponent(url)}` : url, { headers: { accept: "application/json" } })
-    .then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    })
-    .catch((e) => {
-      cache.delete(url);
-      throw e;
-    });
-  cache.set(url, p);
-  return p;
-}
-
-function setTitle(t) {
-  document.title = t ? `${t} · Open Parliament` : "Open Parliament";
-}
-
-const loading = `<p class="muted loading">Loading…</p>`;
-const failed = (what) => `<p class="error">Couldn't load ${esc(what)}. Try again in a moment.</p>`;
-
-function partyChip(party) {
+function partyLabel(party) {
   if (!party) return "";
-  const bg = party.backgroundColour ? `#${party.backgroundColour}` : "var(--muted)";
-  const fg = party.foregroundColour ? `#${party.foregroundColour}` : "#fff";
-  return `<span class="chip" style="background:${esc(bg)};color:${esc(fg)}">${esc(party.name)}</span>`;
+  const colour = /^[0-9a-f]{6}$/i.test(party.backgroundColour ?? "") ? `#${party.backgroundColour}` : "var(--muted)";
+  return `<span class="party"><span class="swatch" style="background:${colour}"></span>${esc(party.name)}</span>`;
 }
 
 function memberCard(m) {
@@ -62,7 +18,7 @@ function memberCard(m) {
     <img src="${esc(m.thumbnailUrl)}" alt="" loading="lazy" width="56" height="56">
     <span><strong>${esc(m.nameDisplayAs)}</strong>
     <span class="muted">${esc(house?.house === 2 ? "House of Lords" : house?.membershipFrom ?? "")}</span>
-    ${partyChip(m.latestParty)}</span></a>`;
+    ${partyLabel(m.latestParty)}</span></a>`;
 }
 
 // ---------- views ----------
@@ -147,7 +103,7 @@ const TABS = {
   edms: "Early Day Motions",
 };
 
-async function viewMember(id, tab = "votes") {
+async function viewMember(id, tab = "votes", sub = "", params = new URLSearchParams()) {
   app.innerHTML = loading;
   let m;
   try {
@@ -166,45 +122,30 @@ async function viewMember(id, tab = "votes") {
       <div>
         <h1>${esc(m.nameDisplayAs)}</h1>
         <p class="muted">${esc(lords ? "Member of the House of Lords" : `MP for ${m.latestHouseMembership?.membershipFrom ?? ""}`)}</p>
-        ${partyChip(m.latestParty)}
+        ${partyLabel(m.latestParty)}
       </div>
     </header>
     <nav class="tabs" role="tablist">
       ${tabs.map(([k, label]) => `<a role="tab" aria-selected="${k === tab}" href="#/mp/${id}/${k}">${esc(label)}</a>`).join("")}
     </nav>
-    <div id="tab" class="list">${loading}</div>
+    <div id="tab" class="tab">${loading}</div>
     ${lords ? `<p class="muted small">Lords votes and Early Day Motions aren't shown yet.</p>` : ""}`;
+  // On a phone the tabs scroll sideways; keep the open one in view.
+  const bar = app.querySelector(".tabs");
+  const open = bar.querySelector('[aria-selected="true"]');
+  bar.scrollLeft = open.offsetLeft - bar.offsetLeft - (bar.clientWidth - open.offsetWidth) / 2;
   const box = document.getElementById("tab");
+  if (tab === "votes") return renderVotes(box, id, sub, m.latestParty?.name);
+  if (tab === "speeches") return renderSpeechesTab(box, id, lords ? "Lords" : "Commons", params);
   try {
-    box.innerHTML = await TAB_RENDER[tab](id, m);
+    const html = await TAB_RENDER[tab](id);
+    if (box.isConnected) box.innerHTML = html;
   } catch {
-    box.innerHTML = failed(TABS[tab].toLowerCase());
+    if (box.isConnected) box.innerHTML = failed(TABS[tab].toLowerCase());
   }
 }
 
 const TAB_RENDER = {
-  async votes(id) {
-    const r = await getJson(`${VOTES}/divisions.json/membervoting?${qs({ "queryParameters.memberId": id, "queryParameters.take": 25 })}`);
-    if (!r.length) return `<p class="muted">No recorded votes.</p>`;
-    return r
-      .map((v) => {
-        const d = v.PublishedDivision;
-        const how = v.MemberWasTeller ? "Teller" : v.MemberVotedAye ? "Aye" : "No";
-        const passed = d.AyeCount > d.NoCount;
-        return `<article class="item">
-          <div class="vote ${how.toLowerCase()}">${how}</div>
-          <div><h3>${gloss(d.Title)}</h3>
-          <p class="muted small">${fmtDate(d.Date)} · Division ${esc(d.Number)} · Ayes ${esc(d.AyeCount)}, Noes ${esc(d.NoCount)} · ${passed ? "Passed" : "Rejected"}
-          · <a href="https://votes.parliament.uk/votes/commons/division/${esc(d.DivisionId)}" target="_blank" rel="noopener">Full division</a></p></div>
-        </article>`;
-      })
-      .join("");
-  },
-
-  async speeches(id, m) {
-    return renderSpeeches({ memberId: id, house: m.latestHouseMembership?.house === 2 ? "Lords" : "Commons" }, false);
-  },
-
   async questions(id) {
     const r = await getJson(`${QUESTIONS}/writtenquestions/questions?${qs({ askingMemberId: id, take: 20, expandMember: false })}`);
     if (!r.results?.length) return `<p class="muted">No written questions.</p>`;
@@ -222,27 +163,7 @@ const TAB_RENDER = {
       .join("");
   },
 
-  async interests(id) {
-    const r = await getJson(`${INTERESTS}/Interests?${qs({ MemberId: id, Take: 50 })}`);
-    if (!r.items?.length) return `<p class="muted">Nothing declared on the Register of Interests.</p>`;
-    const byCat = new Map();
-    for (const i of r.items) {
-      const k = i.category?.name ?? "Other";
-      byCat.set(k, [...(byCat.get(k) ?? []), i]);
-    }
-    return (
-      `<p class="muted small">Declared interests are lawful disclosures under Parliament's rules. Declaring one is not evidence of wrongdoing.</p>` +
-      [...byCat]
-        .map(
-          ([cat, items]) => `<h3 class="cat">${esc(cat)}</h3>` +
-            items
-              .map((i) => `<article class="item block"><p>${esc(i.summary)}</p><p class="muted small">Registered ${fmtDate(i.registrationDate)}</p></article>`)
-              .join(""),
-        )
-        .join("") +
-      (r.totalResults > r.items.length ? `<p class="muted small">Showing ${r.items.length} of ${r.totalResults}.</p>` : "")
-    );
-  },
+  interests: renderInterests,
 
   async edms(id) {
     const r = await getJson(
@@ -263,7 +184,7 @@ const TAB_RENDER = {
   },
 };
 
-async function renderSpeeches({ memberId, searchTerm, startDate, endDate, house }, showName = true) {
+async function renderSpeeches({ memberId, searchTerm, startDate, endDate, house }) {
   const r = await getJson(
     `${HANSARD}/search/contributions/Spoken.json?${qs({
       "queryParameters.memberId": memberId,
@@ -284,7 +205,7 @@ async function renderSpeeches({ memberId, searchTerm, startDate, endDate, house 
       const text = stripTags(s.ContributionTextFull ?? s.ContributionText ?? "");
       return `<article class="item block">
         <h3>${gloss(s.DebateSection?.trim())}</h3>
-        <p class="muted small">${showName ? `<a href="#/mp/${esc(s.MemberId)}">${esc(s.MemberName)}</a> · ` : ""}${fmtDate(s.SittingDate)} · ${esc(s.Section)}</p>
+        <p class="muted small"><a href="#/mp/${esc(s.MemberId)}">${esc(s.MemberName)}</a> · ${fmtDate(s.SittingDate)} · ${esc(s.Section)}</p>
         <p class="speech">${gloss(text.length > 700 ? `${text.slice(0, 700)}…` : text)}</p>
         <a class="small" href="${esc(url)}" target="_blank" rel="noopener">Read in Hansard</a>
       </article>`;
@@ -383,9 +304,10 @@ function route() {
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean);
   window.scrollTo(0, 0);
-  if (parts[0] === "mp" && /^\d+$/.test(parts[1] ?? "")) return viewMember(parts[1], parts[2]);
+  if (parts[0] === "mp" && /^\d+$/.test(parts[1] ?? "")) return viewMember(parts[1], parts[2], parts[3], new URLSearchParams(query));
   if (parts[0] === "search") return viewSearch(new URLSearchParams(query));
   if (parts[0] === "glossary") return viewGlossary();
+  if (parts[0] === "voting-records") return viewVotingRecords(app);
   return viewHome(new URLSearchParams(query));
 }
 addEventListener("hashchange", route);
