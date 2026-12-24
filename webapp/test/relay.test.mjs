@@ -1,7 +1,7 @@
 // node --test webapp/test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkTarget } from "../api/p.js";
+import { checkTarget, relay } from "../api/p.js";
 
 test("allows the Parliament hosts that need relaying", () => {
   assert.ok(checkTarget("https://hansard-api.parliament.uk/search/contributions/Spoken.json?x=1").target);
@@ -21,4 +21,14 @@ test("refuses anything else", () => {
   ]) {
     assert.ok(checkTarget(bad).error, bad);
   }
+});
+
+test("refuses a redirect from an allowed host", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 302, headers: { location: "https://evil.example.com/" } });
+  });
+  const { status, body } = await relay("https://hansard-api.parliament.uk/x");
+  assert.equal(status, 502);
+  assert.match(body, /redirect/);
 });

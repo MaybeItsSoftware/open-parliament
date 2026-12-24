@@ -1,3 +1,7 @@
 test/
 dev-server.mjs
 README.md
+worker.js
+wrangler.jsonc
+_headers
+.assetsignore
