@@ -1,1 +1,1 @@
-commons,lords,mp,bills,westminster,politics,council,councillor,constituency,election,law,uk,news
+commons,politics,government,voting,record,constituency,map,westminster,councillor,speeches,mp
