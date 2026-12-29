@@ -117,4 +117,4 @@ flutter build linux --release
 
 ## Licence
 
-MIT. See [LICENSE](./LICENSE). Parliamentary data is used under the [Open Parliament Licence v3.0](https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/).
+AGPL-3.0. See [LICENSE](./LICENSE). Parliamentary data is used under the [Open Parliament Licence v3.0](https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/).
