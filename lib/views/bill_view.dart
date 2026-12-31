@@ -266,7 +266,8 @@ class _BillDetailPaneState extends State<BillDetailPane> {
         PlainRow(
           title: sponsor.name,
           detail: _sponsorDetail(sponsor),
-          leading: PersonAvatar(
+          // A department or other body has no profile, so no circle.
+          leading: sponsor.memberId == null ? null : PersonAvatar(
             imageUrl: sponsor.photoUrl,
             name: sponsor.name,
             color: party_util.partyColor(sponsor.party ?? ''),

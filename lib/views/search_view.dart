@@ -389,7 +389,6 @@ class _SearchViewState extends State<SearchView> {
     }
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: _memberAvatar(constituency.member),
       title: Text(constituency.name),
       subtitle: Text(subtitleParts.join(', ')),
       trailing: const Icon(Icons.map_outlined),

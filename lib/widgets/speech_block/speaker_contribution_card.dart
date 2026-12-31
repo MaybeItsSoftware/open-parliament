@@ -62,13 +62,16 @@ class SpeakerContributionCard extends StatelessWidget {
             onTap: onMemberTap,
             child: Row(
               children: [
-                SpeakerPortrait(
-                  member: member,
-                  fallbackName: speaker.name,
-                  partyColor: partyColor,
-                  size: 38,
-                ),
-                const SizedBox(width: 10),
+                // No circle for a speaker we can't match to a person.
+                if (member != null) ...[
+                  SpeakerPortrait(
+                    member: member,
+                    fallbackName: speaker.name,
+                    partyColor: partyColor,
+                    size: 38,
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: _NameLine(
                     speaker: speaker,
