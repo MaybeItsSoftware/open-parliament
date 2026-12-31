@@ -15,6 +15,7 @@ import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../utils/speaker_identity.dart';
 import '../utils/webview_background.dart';
+import '../utils/webview_media_guard.dart';
 import '../viewmodels/transcript_viewmodel.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
@@ -815,7 +816,9 @@ class _TranscriptViewState extends State<TranscriptView>
                 if (target != null && target.inlineUrl != null) {
                   return _ParliamentLiveInlinePlayer(
                     url: target.inlineUrl!,
-                    isOpen: _isPlayerOpen,
+                    // The video stays above the Bill page, but leaving the
+                    // transcript for it should still go quiet.
+                    isOpen: _isPlayerOpen && _selectedPageIndex == 0,
                   );
                 }
                 if (target != null) {
@@ -997,9 +1000,9 @@ class _ParliamentLiveLoadingPane extends StatelessWidget {
 class _ParliamentLiveInlinePlayer extends StatefulWidget {
   final Uri url;
 
-  /// Whether the tray is currently open. The player stays mounted while the
-  /// tray is collapsed (so it can resume), so we pause its media when this
-  /// flips to false.
+  /// Whether the tray is open on the transcript. The player stays mounted
+  /// while collapsed (so it can resume), so its media is paused when this is
+  /// false.
   final bool isOpen;
 
   const _ParliamentLiveInlinePlayer({required this.url, required this.isOpen});
@@ -1010,16 +1013,24 @@ class _ParliamentLiveInlinePlayer extends StatefulWidget {
 }
 
 class _ParliamentLiveInlinePlayerState
-    extends State<_ParliamentLiveInlinePlayer> {
+    extends State<_ParliamentLiveInlinePlayer>
+    with WebViewMediaGuard {
   late WebViewController _controller;
   bool _isLoading = true;
   String _urlKey = '';
+
+  @override
+  WebViewController get mediaController => _controller;
+
+  @override
+  bool get mediaHidden => !widget.isOpen;
 
   @override
   void initState() {
     super.initState();
     _urlKey = widget.url.toString();
     _controller = _buildController(widget.url);
+    syncMedia();
   }
 
   @override
@@ -1029,22 +1040,10 @@ class _ParliamentLiveInlinePlayerState
     if (nextUrl != _urlKey) {
       _urlKey = nextUrl;
       _isLoading = true;
+      stopMedia(_controller);
       _controller = _buildController(widget.url);
-      return;
     }
-    // The tray was collapsed — pause so audio doesn't keep playing underneath.
-    if (oldWidget.isOpen && !widget.isOpen) {
-      _pauseMedia();
-    }
-  }
-
-  void _pauseMedia() {
-    unawaited(
-      _controller.runJavaScript(
-        "document.querySelectorAll('video,audio')"
-        ".forEach(function(m){try{m.pause();}catch(e){}});",
-      ),
-    );
+    syncMedia();
   }
 
   WebViewController _buildController(Uri url) {
@@ -1075,7 +1074,9 @@ class _ParliamentLiveInlinePlayerState
                 ),
               );
             }
-            if (mounted) setState(() => _isLoading = false);
+            if (!mounted) return;
+            reapplyMediaHold();
+            setState(() => _isLoading = false);
           },
         ),
       );

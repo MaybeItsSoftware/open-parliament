@@ -61,6 +61,7 @@ dependencies:
   vector_tile_renderer: ^5.2.1
 
 dev_dependencies:
+  webview_flutter_platform_interface: ^2.13.0
   sentry_dart_plugin: ^3.4.0
   flutter_test:
     sdk: flutter
