@@ -1289,6 +1289,37 @@ void main() {
         expect(oral.speakerCount, 1);
       });
 
+      test('continued paragraphs count towards their speaker\'s words',
+          () async {
+        Speech row(String id, int order, String text, {int? memberId}) =>
+            Speech(
+              id: id,
+              debateId: 'oral',
+              debateTitle: 'Prime Minister',
+              rootDebateId: 'oral',
+              hrsTag: 'hs_Para',
+              memberId: memberId,
+              memberName: memberId == null ? '' : 'Member $memberId',
+              attributedTo: '',
+              speechText: text,
+              orderIndex: order,
+            );
+        fakeService.debatesForDateBuilder = (_) => [commonsHeader, oralAnswers];
+        fakeService.speechesForDateBuilder = (_) => [
+              ...commonsHeaderSpeeches,
+              row('a', 3, 'one two', memberId: 1),
+              row('a2', 4, 'three four five six seven'),
+              row('b', 5, 'one two three four', memberId: 2),
+            ];
+
+        final oral = (await vm.loadDebateFeed(day)).single;
+
+        expect([for (final s in oral.topSpeakers) s.memberId], [1, 2]);
+        expect(oral.topSpeakers.first.wordCount, 7);
+        expect(oral.topSpeakers.first.contributionCount, 1);
+        expect(oral.contributionCount, 2);
+      });
+
       test('a Lords header with only a timecode yields its sitting time',
           () async {
         fakeService.debatesForDateBuilder = (_) => [lordsHeader, lordsQuestion];
