@@ -1,3 +1,23 @@
+# [1.1.0](https://github.com/MaybeItsSoftware/open-parliament/compare/v1.0.0...v1.1.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* count continued paragraphs towards their speaker on the day list ([f649707](https://github.com/MaybeItsSoftware/open-parliament/commit/f6497079706045aab4299cab025cda5210e536e5))
+* drop the portrait circle where there is no person to show ([5772786](https://github.com/MaybeItsSoftware/open-parliament/commit/5772786fc83910736502a5c2096f0b52430fa98f))
+* keep the video paused until it is touched after being hidden ([f084873](https://github.com/MaybeItsSoftware/open-parliament/commit/f084873ae36d01f3cfa9bad682b2ad9c69b3d12c))
+* let the search keyboard be closed so the screen can be left ([5e2ea63](https://github.com/MaybeItsSoftware/open-parliament/commit/5e2ea633c662610ea2ee626c63d9af40c6cc7cb7))
+* name the minister on petition responses and repeated statements instead of showing procedural notices ([169c238](https://github.com/MaybeItsSoftware/open-parliament/commit/169c2384b1f26d92afb8a171432ba8014d8ad3f2))
+* show long debates as their own sections of the day ([9848b29](https://github.com/MaybeItsSoftware/open-parliament/commit/9848b29dc7d6d30e55558ba3b5f94bb1c5c7ccd5))
+* show the rest of a speech as speech, not as procedural notices ([274e07c](https://github.com/MaybeItsSoftware/open-parliament/commit/274e07c04b1fa6ce8a852fc8f91f4c2eb1dc08f1))
+* stop Parliament Live audio after leaving a debate ([8a4a5f9](https://github.com/MaybeItsSoftware/open-parliament/commit/8a4a5f9ce0860d2ccf0d55a92d09652644c99b72))
+
+
+### Features
+
+* add motion to tab switches and scrolling ([e9b3cb1](https://github.com/MaybeItsSoftware/open-parliament/commit/e9b3cb10232b89f051ac7509533767cf27a15445))
+* share or save a whole speech, a paragraph or a highlighted section, as text, image or Hansard link ([d75d7ea](https://github.com/MaybeItsSoftware/open-parliament/commit/d75d7eab2a8de04cc644ff1c4a658ea63b8039c3))
+
 # [1.0.0](https://github.com/MaybeItsSoftware/open-parliament/compare/v0.11.2...v1.0.0) (2026-12-31)
 
 
