@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 
 import '../services/parliamentary_data_service.dart';
 import '../utils/party_colors.dart';
 import '../viewmodels/date_selector_viewmodel.dart';
 import '../widgets/common/cutout_index.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/party_cutout.dart';
 import '../widgets/common/plain_row.dart';
 import '../widgets/common/section_heading.dart';
@@ -57,6 +59,9 @@ class _DateSelectorViewState extends State<DateSelectorView> {
   /// Set while [_feedFuture] holds the result of a pull-to-refresh, so the
   /// previous result stays on screen instead of a spinner for that frame.
   bool _feedIsRefresh = false;
+
+  /// True while reading down the day, so the date bar is out of the way.
+  bool _barCollapsed = false;
 
   /// The day the screen opened on.
   DateTime? _landingDay;
@@ -210,12 +215,16 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                       constraints: BoxConstraints(maxWidth: maxWidth),
                       child: Column(
                         children: [
-                          _buildDateBar(context, vm, selectedDay),
+                          CollapsingHeader(
+                            collapsed: _barCollapsed,
+                            child: _buildDateBar(context, vm, selectedDay),
+                          ),
                           Expanded(
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onHorizontalDragEnd: (details) {
                                 final velocity = details.primaryVelocity ?? 0;
+                                if (velocity.abs() > 300) _showDateBar();
                                 if (velocity > 300) {
                                   unawaited(
                                     _shiftBySittingDay(vm, selectedDay, -1),
@@ -226,7 +235,12 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                                   );
                                 }
                               },
-                              child: _buildDebatesFeed(vm, selectedDay),
+                              child: NotificationListener<
+                                UserScrollNotification
+                              >(
+                                onNotification: _onFeedScroll,
+                                child: _buildDebatesFeed(vm, selectedDay),
+                              ),
                             ),
                           ),
                         ],
@@ -240,6 +254,26 @@ class _DateSelectorViewState extends State<DateSelectorView> {
         },
       ),
     );
+  }
+
+  /// Room a list needs beyond the screen before hiding the date bar, which
+  /// keeps a short day from flicking it in and out.
+  static const double _minCollapseExtent = 160;
+
+  bool _onFeedScroll(UserScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    if (notification.direction == ScrollDirection.reverse &&
+        metrics.maxScrollExtent > _minCollapseExtent) {
+      if (!_barCollapsed) setState(() => _barCollapsed = true);
+    } else if (notification.direction == ScrollDirection.forward) {
+      _showDateBar();
+    }
+    return false;
+  }
+
+  void _showDateBar() {
+    if (_barCollapsed) setState(() => _barCollapsed = false);
   }
 
   /// The sitting-day stepper; the date itself opens the calendar.
@@ -412,11 +446,19 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                     ))
                       _buildDebate(item, day, filter),
                   ];
-          list = ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 16),
-            itemCount: rows.length,
-            itemBuilder: (context, index) => rows[index],
+          list = SettleScope(
+            // A new day or chamber is new content; a refresh is not.
+            key: ValueKey((day, filter)),
+            child: ListView.builder(
+              // Each list starts at its own top.
+              key: ValueKey((day, filter)),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 16),
+              itemCount: rows.length,
+              itemBuilder:
+                  (context, index) =>
+                      SettleIn(index: index, child: rows[index]),
+            ),
           );
         }
         return _withTabs(
@@ -461,7 +503,11 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                 ? _chamberFilter
                 : _ChamberFilter.all,
           ),
-          onSelected: (i) => setState(() => _chamberFilter = filters[i]),
+          onSelected:
+              (i) => setState(() {
+                _chamberFilter = filters[i];
+                _barCollapsed = false;
+              }),
         ),
         if (note != null)
           Container(
@@ -604,9 +650,9 @@ class _DateSelectorViewState extends State<DateSelectorView> {
     ];
   }
 
-  /// Debates at least this long, in minutes, get a card with faces.
-  static const int _cardMinutes = 30;
-  static const int _bigCardMinutes = 180;
+  /// Debates at least this long, in minutes, get a section with faces.
+  static const int _sectionMinutes = 30;
+  static const int _bigSectionMinutes = 180;
 
   Widget _buildDebate(
     DebateFeedItem item,
@@ -630,19 +676,18 @@ class _DateSelectorViewState extends State<DateSelectorView> {
             : '';
     void open() => _navigateToTranscript(day, debateId: item.debateId);
 
-    final isCard =
+    final isSection =
         item.topSpeakers.isNotEmpty &&
-        (item.isPmqs || item.durationMinutes >= _cardMinutes);
-    if (isCard) {
-      final meta = [
-        if (start.isNotEmpty) start,
-        if (detail.isNotEmpty) detail,
-      ].join(', ');
-      return _DebateCard(
+        (item.isPmqs || item.durationMinutes >= _sectionMinutes);
+    if (isSection) {
+      return _DebateSection(
         item: item,
+        start: start,
         meta:
-            meta.isEmpty ? meta : meta[0].toUpperCase() + meta.substring(1),
-        big: item.durationMinutes >= _bigCardMinutes,
+            detail.isEmpty
+                ? detail
+                : detail[0].toUpperCase() + detail.substring(1),
+        big: item.durationMinutes >= _bigSectionMinutes,
         // Changes the Prime Minister's photo from one sitting to the next.
         dayNumber:
             DateTime.utc(
@@ -833,31 +878,42 @@ class _DateSelectorViewState extends State<DateSelectorView> {
   }
 }
 
-/// A long debate: the title, a few faces and the main speaker cut out in
-/// their party colour. PMQs shows the Prime Minister.
-class _DebateCard extends StatelessWidget {
+/// A long debate, as its own section of the day: the time in the same column
+/// as every other row, the title as a heading, then a few faces and the main
+/// speaker cut out in their party colour. PMQs shows the Prime Minister.
+///
+/// Deliberately not a card: boxed neighbours read as one shared time slot.
+class _DebateSection extends StatelessWidget {
   final DebateFeedItem item;
+  final String start;
   final String meta;
   final bool big;
   final int dayNumber;
   final VoidCallback onTap;
 
-  const _DebateCard({
+  const _DebateSection({
     required this.item,
+    required this.start,
     required this.meta,
     required this.big,
     required this.dayNumber,
     required this.onTap,
   });
 
+  /// A round portrait is only worth drawing for someone we have a photo of.
+  static bool _hasPhoto(SpeakerContribution speaker) =>
+      speaker.thumbnailUrl?.isNotEmpty ?? false;
+
   @override
   Widget build(BuildContext context) {
     final bundle = DefaultAssetBundle.of(context);
-    return Card(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        ),
         child: FutureBuilder<CutoutIndex>(
           future: CutoutIndex.load(bundle),
           initialData: CutoutIndex.peek(bundle),
@@ -887,116 +943,147 @@ class _DebateCard extends StatelessWidget {
                 .where((s) => s.memberId != pm.memberId || s.name != pm.name)
                 .take(2)
                 .toList();
-    final height =
-        big
-            ? 316.0
-            : item.isPmqs
-            ? 236.0
-            : 178.0;
+    final art = _art(index, main, pm != null, width);
+    // Lines the faces up under the title.
+    const indent = 16 + RowTime.minWidth + 12;
 
-    final hasCutout = index?.members.containsKey(main.memberId) ?? false;
-    // Without a cutout the main speaker is a round portrait, which needs less.
-    final artWidth =
-        hasCutout ? (width * (big ? 0.6 : 0.47)).clamp(0.0, 240.0) : 96.0;
-    final colour = partyColor(main.partyToken ?? '');
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: height),
-      child: Stack(
-        children: [
-          if (hasCutout)
-            Positioned(
-              right: 0,
-              bottom: 0,
-              width: artWidth,
-              height: height - (big ? 56 : 12),
-              child: PartyCutout(
-                memberId: main.memberId!,
-                colour: colour,
-                alignment: Alignment.bottomRight,
-                variant: pm == null ? null : dayNumber,
-                imageUrl: main.thumbnailUrl,
-                name: main.name,
-              ),
-            )
-          else if (index != null)
-            Positioned(
-              right: 14,
-              bottom: 14,
-              child: PersonAvatar(
-                imageUrl: main.thumbnailUrl,
-                name: main.name,
-                color: colour,
-                size: 88,
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 0, 14),
-            child: SizedBox(
-              width: (width - 14 - artWidth).clamp(0.0, double.infinity),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: big || item.isPmqs ? 21 : 16,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                  if (meta.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(meta, style: TextStyle(fontSize: 12.5, color: muted)),
-                  ],
-                  const SizedBox(height: 14),
-                  if (pm != null) ...[
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RowTime(start),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      pm.name,
-                      style: const TextStyle(
-                        fontSize: 13,
+                      item.title.trim(),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: big || item.isPmqs ? 21 : 17,
                         fontWeight: FontWeight.w700,
+                        height: 1.25,
+                        letterSpacing: 0,
                       ),
                     ),
-                    const Text('Prime Minister', style: TextStyle(fontSize: 13)),
-                    const SizedBox(height: 4),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        meta,
+                        style: TextStyle(fontSize: 12.5, color: muted),
+                      ),
+                    ],
                   ],
-                  for (final speaker in faces)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(
-                        children: [
-                          PersonAvatar(
-                            imageUrl: speaker.thumbnailUrl,
-                            name: speaker.name,
-                            color: partyColor(speaker.partyToken ?? ''),
-                            size: 32,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              speaker.name,
-                              style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(indent, 8, 8, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (pm != null) ...[
+                      Text(
+                        pm.name,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Text(
+                        'Prime Minister',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ],
+                    for (final speaker in faces)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            if (_hasPhoto(speaker)) ...[
+                              PersonAvatar(
+                                imageUrl: speaker.thumbnailUrl,
+                                name: speaker.name,
+                                color: partyColor(speaker.partyToken ?? ''),
+                                size: 32,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Expanded(
+                              child: Text(
+                                speaker.name,
+                                style: const TextStyle(fontSize: 13),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  if (big && item.speakerCount > 0) ...[
-                    const SizedBox(height: 16),
-                    Text(
-                      item.speakerCount == 1
-                          ? '1 speaker'
-                          : '${item.speakerCount} speakers',
-                      style: TextStyle(fontSize: 12.5, color: muted),
-                    ),
+                    if (big && item.speakerCount > 0) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        item.speakerCount == 1
+                            ? '1 speaker'
+                            : '${item.speakerCount} speakers',
+                        style: TextStyle(fontSize: 12.5, color: muted),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-        ],
+            if (art != null) art,
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// The main speaker's cutout, else their round portrait, else nothing so the
+  /// names take the width.
+  Widget? _art(
+    CutoutIndex? index,
+    SpeakerContribution main,
+    bool isPrimeMinister,
+    double width,
+  ) {
+    final colour = partyColor(main.partyToken ?? '');
+    final hasCutout = index?.members.containsKey(main.memberId) ?? false;
+    if (hasCutout) {
+      return SizedBox(
+        width: (width * (big ? 0.52 : 0.4)).clamp(0.0, 240.0),
+        height: big
+            ? 236.0
+            : item.isPmqs
+            ? 168.0
+            : 128.0,
+        child: PartyCutout(
+          memberId: main.memberId!,
+          colour: colour,
+          alignment: Alignment.bottomRight,
+          variant: isPrimeMinister ? dayNumber : null,
+          imageUrl: main.thumbnailUrl,
+          name: main.name,
+        ),
+      );
+    }
+    if (index == null || !_hasPhoto(main)) return null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 16, 14),
+      child: PersonAvatar(
+        imageUrl: main.thumbnailUrl,
+        name: main.name,
+        color: colour,
+        size: 88,
       ),
     );
   }

@@ -11,6 +11,7 @@ import '../services/parliamentary_data_service.dart';
 import '../utils/member_lookup_index.dart';
 import '../utils/party_tokens.dart';
 import '../utils/speaker_identity.dart';
+import '../utils/speech_continuations.dart';
 import '../utils/speech_timecodes.dart';
 
 /// A party's share of the contributions in a single debate. [partyToken] is a
@@ -645,7 +646,11 @@ class DateSelectorViewModel extends ChangeNotifier {
     final sittingStartSecondsByRoot = <String, int>{};
     final firstDirectTimecodeByRoot = <String, String>{};
     String? currentRoot;
-    for (final speech in speeches) {
+    // The same rows with Hansard's unnamed follow-on paragraphs given back to
+    // their speaker, so their words count towards that person.
+    final attributed = attributeContinuations(speeches);
+    for (var i = 0; i < speeches.length; i++) {
+      final speech = speeches[i];
       if (rootIds.contains(speech.debateId)) {
         currentRoot = speech.debateId;
       }
@@ -714,6 +719,10 @@ class DateSelectorViewModel extends ChangeNotifier {
           agg.contributionCount += 1;
           agg.wordCount += _wordCount(speech.speechText);
         }
+      } else if (!speech.hasNamedSpeaker && attributed[i].hasNamedSpeaker) {
+        // More of an earlier speech: more words, not another contribution.
+        speakerStatsByRoot[root]?[_speakerKey(attributed[i])]?.wordCount +=
+            _wordCount(speech.speechText);
       }
     }
 

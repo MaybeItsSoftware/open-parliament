@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' show ClientException;
 import 'package:provider/provider.dart';
 
+import 'package:open_parliament/widgets/common/motion.dart';
 import 'package:open_parliament/models/amendment.dart';
 import 'package:open_parliament/models/boundary.dart';
 import 'package:open_parliament/models/council.dart';
@@ -33,6 +34,14 @@ const _longTitle =
 /// a long title for every date — enough to drive the debate feed without
 /// hitting the network.
 class _FakeParliamentaryDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   @override
   Future<List<Speech>?> getCachedSpeeches(String date) async => null;
@@ -399,11 +408,11 @@ void main() {
   );
 
   testWidgets(
-    'a long debate is a card with up to three faces',
+    'a long debate is a section with up to three faces',
     (tester) async {
       await _pumpDebateFeed(tester, _FakeServiceWithSpeakers());
 
-      expect(find.byType(Card), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
       expect(find.text('Yvette Cooper'), findsOneWidget);
       expect(find.text('Priti Patel'), findsOneWidget);
       expect(find.text('Charlie Maynard'), findsOneWidget);
@@ -422,12 +431,33 @@ void main() {
 
     await _pumpDebateFeed(tester, _FakeServiceWithPmqs());
 
-    expect(find.byType(Card), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
     expect(find.text('Andy Burnham'), findsOneWidget);
     expect(find.text('Prime Minister'), findsOneWidget);
     expect(find.text('Kemi Badenoch'), findsOneWidget);
     expect(find.text('Lindsay Hoyle'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the date bar tucks away down the day and returns going up', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.physicalSize = const Size(360, 360);
+    tester.view.devicePixelRatio = 1.0;
+
+    await _pumpDebateFeed(tester, _FakeServiceWithALongDay());
+    final bar = find.byType(CollapsingHeader);
+    expect(tester.getSize(bar).height, greaterThan(40));
+
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, 0);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, greaterThan(40));
   });
 
   testWidgets('Try again really retries a day that failed to load', (
@@ -735,5 +765,33 @@ class _FakeServiceWithSpeakers extends _FakeParliamentaryDataService {
         Member(id: 1, name: 'Yvette Cooper', party: 'Labour', partyAbbreviation: 'Lab'),
         Member(id: 2, name: 'Priti Patel', party: 'Conservative', partyAbbreviation: 'Con'),
         Member(id: 3, name: 'Charlie Maynard', party: 'Lib Dem', partyAbbreviation: 'LD'),
+      ];
+}
+
+class _FakeServiceWithALongDay extends _FakeParliamentaryDataService {
+  @override
+  Future<List<Debate>> getDebatesForDate(String date) async => [
+        for (var i = 0; i < 30; i++)
+          Debate(
+            id: 'd$i',
+            title: 'Debate number $i',
+            house: 'Commons',
+            section: 'Debate',
+            orderIndex: i,
+          ),
+      ];
+
+  @override
+  Future<List<Speech>> getSpeeches(String date) async => [
+        for (var i = 0; i < 30; i++)
+          Speech(
+            id: 's$i',
+            debateId: 'd$i',
+            debateTitle: 'Debate number $i',
+            memberName: 'Alice',
+            attributedTo: 'Alice (Lab)',
+            speechText: 'I beg to move.',
+            orderIndex: i,
+          ),
       ];
 }

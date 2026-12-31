@@ -7,6 +7,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../utils/webview_background.dart';
+import '../utils/webview_media_guard.dart';
 
 /// In-app embed of a Parliament Live player URL.
 ///
@@ -28,9 +29,13 @@ class ParliamentLiveView extends StatefulWidget {
   State<ParliamentLiveView> createState() => _ParliamentLiveViewState();
 }
 
-class _ParliamentLiveViewState extends State<ParliamentLiveView> {
+class _ParliamentLiveViewState extends State<ParliamentLiveView>
+    with WebViewMediaGuard {
   late final WebViewController _controller;
   bool _isLoading = true;
+
+  @override
+  WebViewController get mediaController => _controller;
 
   @override
   void initState() {
@@ -55,7 +60,9 @@ class _ParliamentLiveViewState extends State<ParliamentLiveView> {
           },
           onPageFinished: (_) {
             unawaited(injectWebViewPageStyles(controller));
-            if (mounted) setState(() => _isLoading = false);
+            if (!mounted) return;
+            reapplyMediaHold();
+            setState(() => _isLoading = false);
           },
         ),
       )

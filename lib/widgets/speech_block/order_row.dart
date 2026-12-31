@@ -50,21 +50,24 @@ class OrderRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          const SizedBox(width: 12),
-          GestureDetector(
-            onTap: onMemberTap,
-            child: SizedBox(
-              width: 52,
-              height: 60,
-              child: PartyCutout(
-                memberId: speech.memberId ?? member?.id ?? -1,
-                colour: const Color(0xFF6E7678),
-                imageUrl: member?.thumbnailUrl,
-                name: speaker.name,
+          if (member != null) ...[
+            const SizedBox(width: 12),
+            GestureDetector(
+              onTap: onMemberTap,
+              child: SizedBox(
+                width: 52,
+                height: 60,
+                child: PartyCutout(
+                  memberId: speech.memberId ?? member!.id,
+                  colour: const Color(0xFF6E7678),
+                  imageUrl: member!.thumbnailUrl,
+                  name: speaker.name,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
+          ] else
+            const SizedBox(width: 16),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),

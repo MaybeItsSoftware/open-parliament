@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bills_list_view.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/plain_row.dart';
 import 'constituency_map_view.dart';
 import 'date_selector_view.dart';
@@ -101,12 +102,15 @@ class _HomeShellState extends State<HomeShell> {
         // Each tab is its own Scaffold and handles the keyboard itself;
         // resizing here too would lift the navigation bar over the keyboard.
         resizeToAvoidBottomInset: false,
-        body: IndexedStack(
+        body: TabTransition(
           index: _index,
-          children: [
-            for (var i = 0; i < _moreIndex; i++)
-              _visited.contains(i) ? _tabBody(i) : const SizedBox.shrink(),
-          ],
+          child: IndexedStack(
+            index: _index,
+            children: [
+              for (var i = 0; i < _moreIndex; i++)
+                _visited.contains(i) ? _tabBody(i) : const SizedBox.shrink(),
+            ],
+          ),
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,

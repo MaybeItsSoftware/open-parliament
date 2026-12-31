@@ -15,6 +15,7 @@ import 'services/theme_service.dart';
 import 'services/party_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/map_tiles.dart';
+import 'utils/webview_media_guard.dart';
 import 'views/home_shell.dart';
 
 Future<void> main() async {
@@ -168,7 +169,10 @@ class OpenParliamentApp extends StatelessWidget {
               title: 'Open Parliament',
               debugShowCheckedModeBanner: false,
               themeMode: theme.themeMode,
-              navigatorObservers: [SentryNavigatorObserver()],
+              navigatorObservers: [
+                SentryNavigatorObserver(),
+                mediaRouteObserver,
+              ],
               theme: AppTheme.light,
               darkTheme: AppTheme.dark,
               home: const HomeShell(),

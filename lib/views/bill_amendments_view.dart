@@ -8,6 +8,7 @@ import '../utils/amendment_placement.dart';
 import '../utils/bill_text.dart';
 import '../widgets/amendment_change.dart';
 import '../widgets/amendment_sheet.dart';
+import '../widgets/common/drag_closes_keyboard.dart';
 import '../widgets/common/section_heading.dart';
 import '../widgets/common/underline_tabs.dart';
 import 'amendment_in_bill_view.dart';
@@ -77,6 +78,8 @@ class _BillAmendmentsViewState extends State<BillAmendmentsView> {
     List<Amendment> shown,
     List<BillLine> text,
   ) {
+    // Otherwise the keyboard comes back on returning here.
+    FocusManager.instance.primaryFocus?.unfocus();
     if (placeAmendment(text, amendment) == null) {
       unawaited(showAmendmentSheet(
         context,
@@ -139,14 +142,21 @@ class _BillAmendmentsViewState extends State<BillAmendmentsView> {
             bottom: UnderlineTabs(
               labels: const ['By clause', 'By person', 'Decided'],
               selected: _tab,
-              onSelected: (i) => setState(() => _tab = i),
+              onSelected: (i) {
+                FocusManager.instance.primaryFocus?.unfocus();
+                setState(() => _tab = i);
+              },
             ),
           ),
-          body: snapshot.connectionState != ConnectionState.done
-              ? const Center(child: CircularProgressIndicator())
-              : data == null
-                  ? _error()
-                  : _list(data.$1, data.$2),
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: snapshot.connectionState != ConnectionState.done
+                ? const Center(child: CircularProgressIndicator())
+                : data == null
+                    ? _error()
+                    : DragClosesKeyboard(child: _list(data.$1, data.$2)),
+          ),
         );
       },
     );
@@ -204,6 +214,7 @@ class _BillAmendmentsViewState extends State<BillAmendmentsView> {
       );
     }
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       itemCount: shown.length,
       itemBuilder: (context, i) {
         final a = shown[i];

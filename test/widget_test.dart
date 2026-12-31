@@ -30,6 +30,14 @@ import 'package:open_parliament/views/date_selector_view.dart';
 import 'package:open_parliament/views/home_shell.dart';
 
 class _FakeParliamentaryDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   @override
   Future<List<Speech>?> getCachedSpeeches(String date) async => null;

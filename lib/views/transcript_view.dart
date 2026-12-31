@@ -14,8 +14,11 @@ import '../services/parliamentary_data_service.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../utils/speaker_identity.dart';
+import '../utils/speech_turn.dart';
 import '../utils/webview_background.dart';
+import '../utils/webview_media_guard.dart';
 import '../viewmodels/transcript_viewmodel.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
 import '../widgets/party_scrubber.dart';
@@ -531,6 +534,10 @@ class _TranscriptViewState extends State<TranscriptView>
             onSelected: (index) {
               setState(() => _selectedPageIndex = index);
               if (_pageController.hasClients) {
+                if (reduceMotion(context)) {
+                  _pageController.jumpToPage(index);
+                  return;
+                }
                 _pageController.animateToPage(
                   index,
                   duration: const Duration(milliseconds: 300),
@@ -682,6 +689,11 @@ class _TranscriptViewState extends State<TranscriptView>
                   searchQuery: _searchQuery,
                   lords: _isLords(vm),
                   onSeeVotes: (number) => _openDivision(vm, number),
+                  opensQuote: speech.isQuotedText &&
+                      (speechIndex == 0 ||
+                          !vm.speeches[speechIndex - 1].isQuotedText),
+                  continuesBelow: speechIndex + 1 < vm.speeches.length &&
+                      vm.speeches[speechIndex + 1].isContinuation,
                 ),
               ),
             ),
@@ -815,7 +827,9 @@ class _TranscriptViewState extends State<TranscriptView>
                 if (target != null && target.inlineUrl != null) {
                   return _ParliamentLiveInlinePlayer(
                     url: target.inlineUrl!,
-                    isOpen: _isPlayerOpen,
+                    // The video stays above the Bill page, but leaving the
+                    // transcript for it should still go quiet.
+                    isOpen: _isPlayerOpen && _selectedPageIndex == 0,
                   );
                 }
                 if (target != null) {
@@ -914,22 +928,34 @@ class _TranscriptViewState extends State<TranscriptView>
         parliamentLiveSectionHasVideo(_vm.primarySection)
             ? _vm.parliamentLiveClockLabelForSpeechIndex(speechIndex)
             : null;
+    final rows = speechRows(_vm.speeches, speechIndex);
+    SavedSpeech snapshot(String id, String text) => SavedSpeech(
+          speechId: id,
+          date: widget.date,
+          displayDate: widget.displayDate,
+          debateId: speech.debateId,
+          debateTitle: speech.debateTitle,
+          speakerName: speech.quotedFrom.isEmpty
+              ? speaker.name
+              : '${speech.quotedFrom}, words from the Commons repeated in the '
+                  'Lords',
+          speechText: text,
+          savedAt: DateTime.now(),
+          sourceUrl: _vm.hansardUrlFor(_vm.speeches[rows.first]),
+        );
     showSpeechActionsSheet(
       context,
       onWatchFromHere:
           clockLabel == null ? null : () => _watchSpeechFrom(speechIndex),
       watchFromHereLabel:
           clockLabel == null ? null : 'Parliament Live from about $clockLabel',
-      speech: SavedSpeech(
-        speechId: speech.id,
-        date: widget.date,
-        displayDate: widget.displayDate,
-        debateId: speech.debateId,
-        debateTitle: speech.debateTitle,
-        speakerName: speaker.name,
-        speechText: speech.speechText,
-        savedAt: DateTime.now(),
+      speech: snapshot(
+        _vm.speeches[rows.first].id,
+        rows.map((i) => _vm.speeches[i].speechText.trim()).join('\n\n'),
       ),
+      paragraph: rows.length == 1
+          ? null
+          : snapshot('${speech.id}#p', speech.speechText.trim()),
     );
   }
 
@@ -997,9 +1023,9 @@ class _ParliamentLiveLoadingPane extends StatelessWidget {
 class _ParliamentLiveInlinePlayer extends StatefulWidget {
   final Uri url;
 
-  /// Whether the tray is currently open. The player stays mounted while the
-  /// tray is collapsed (so it can resume), so we pause its media when this
-  /// flips to false.
+  /// Whether the tray is open on the transcript. The player stays mounted
+  /// while collapsed (so it can resume), so its media is paused when this is
+  /// false.
   final bool isOpen;
 
   const _ParliamentLiveInlinePlayer({required this.url, required this.isOpen});
@@ -1010,16 +1036,24 @@ class _ParliamentLiveInlinePlayer extends StatefulWidget {
 }
 
 class _ParliamentLiveInlinePlayerState
-    extends State<_ParliamentLiveInlinePlayer> {
+    extends State<_ParliamentLiveInlinePlayer>
+    with WebViewMediaGuard {
   late WebViewController _controller;
   bool _isLoading = true;
   String _urlKey = '';
+
+  @override
+  WebViewController get mediaController => _controller;
+
+  @override
+  bool get mediaHidden => !widget.isOpen;
 
   @override
   void initState() {
     super.initState();
     _urlKey = widget.url.toString();
     _controller = _buildController(widget.url);
+    syncMedia();
   }
 
   @override
@@ -1029,22 +1063,10 @@ class _ParliamentLiveInlinePlayerState
     if (nextUrl != _urlKey) {
       _urlKey = nextUrl;
       _isLoading = true;
+      stopMedia(_controller);
       _controller = _buildController(widget.url);
-      return;
     }
-    // The tray was collapsed — pause so audio doesn't keep playing underneath.
-    if (oldWidget.isOpen && !widget.isOpen) {
-      _pauseMedia();
-    }
-  }
-
-  void _pauseMedia() {
-    unawaited(
-      _controller.runJavaScript(
-        "document.querySelectorAll('video,audio')"
-        ".forEach(function(m){try{m.pause();}catch(e){}});",
-      ),
-    );
+    syncMedia();
   }
 
   WebViewController _buildController(Uri url) {
@@ -1075,7 +1097,9 @@ class _ParliamentLiveInlinePlayerState
                 ),
               );
             }
-            if (mounted) setState(() => _isLoading = false);
+            if (!mounted) return;
+            reapplyMediaHold();
+            setState(() => _isLoading = false);
           },
         ),
       );

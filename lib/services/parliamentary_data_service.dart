@@ -11,6 +11,8 @@ import '../models/member.dart';
 import '../models/parliament_live_event.dart';
 import '../models/recess_period.dart';
 import '../models/speech.dart';
+import '../utils/repeated_statement.dart';
+import '../utils/speech_continuations.dart';
 import '../utils/amendment_diff.dart';
 import '../utils/amendment_ref.dart';
 import '../utils/area_match.dart';
@@ -448,6 +450,22 @@ class ParliamentaryDataService {
       );
     }
     await batch.commit(noResult: true);
+  }
+
+  /// Who said [paragraph] in the Commons debate headed [title] on [date],
+  /// for words since repeated in the Lords. Null unless the record matches.
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async {
+    for (final id in await _hansardApi.findCommonsDebateIds(date, title)) {
+      final speeches = await _hansardApi.fetchDebateSpeeches(id, title);
+      final speaker =
+          originalSpeaker(attributeContinuations(speeches), paragraph);
+      if (speaker != null) return speaker;
+    }
+    return null;
   }
 
   /// Speeches for the sitting on [date] (YYYY-MM-DD), local-first.

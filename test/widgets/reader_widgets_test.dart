@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:open_parliament/models/speech.dart';
 import 'package:open_parliament/services/parliamentary_data_service.dart';
 import 'package:open_parliament/services/theme_service.dart';
 import 'package:open_parliament/utils/speech_normaliser.dart';
@@ -10,6 +11,7 @@ import 'package:open_parliament/widgets/party_scrubber.dart';
 import 'package:open_parliament/widgets/pmqs.dart';
 import 'package:open_parliament/widgets/speech_block.dart';
 import 'package:open_parliament/widgets/speech_block/order_row.dart';
+import 'package:open_parliament/widgets/speech_block/procedural_card.dart';
 
 import '../support/reader_fake_service.dart';
 
@@ -50,6 +52,45 @@ void main() {
 
     final other = speechOf('p', 'd', name: 'A Member', text: 'Order. No.');
     expect(OrderRow.matches(other, null), isFalse);
+  });
+
+  testWidgets('a follow-on paragraph repeats no name and is not a notice',
+      (tester) async {
+    final first = speechOf('a', 'd', name: 'A Member', text: 'First point.');
+    final next = speechOf('b', 'd', name: '', text: 'Second point.')
+        .attributedAs(first, isContinuation: true);
+    await tester.pumpWidget(
+      _host(
+        Column(
+          children: [
+            SpeechBlock(speech: first, continuesBelow: true),
+            SpeechBlock(speech: next),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('A Member'), findsOneWidget);
+    expect(find.text('Second point.'), findsOneWidget);
+    expect(find.byType(ProceduralCard), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Second point.')).dx,
+      tester.getTopLeft(find.text('First point.')).dx,
+    );
+  });
+
+  testWidgets('"Asked by" is not prefixed with "Moved by"', (tester) async {
+    const row = Speech(
+      id: 'q',
+      debateId: 'd',
+      debateTitle: 'A question',
+      hrsTag: 'hs_TabledBy',
+      memberName: '',
+      attributedTo: '',
+      speechText: 'Asked by',
+      orderIndex: 0,
+    );
+    await tester.pumpWidget(_host(const SpeechBlock(speech: row)));
+    expect(find.text('Asked by'), findsOneWidget);
   });
 
   testWidgets('dragging the scrubber names the speaker', (tester) async {

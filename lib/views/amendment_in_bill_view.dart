@@ -308,13 +308,15 @@ class _AmendmentInBillViewState extends State<AmendmentInBillView> {
             children: [
               Row(
                 children: [
-                  PersonAvatar(
-                    imageUrl: a.leadPhotoUrl,
-                    name: a.sponsors.firstOrNull ?? '',
-                    color: party_util.partyColor(party),
-                    size: 40,
-                  ),
-                  const SizedBox(width: 12),
+                  if (a.leadMemberId != null || a.leadPhotoUrl != null) ...[
+                    PersonAvatar(
+                      imageUrl: a.leadPhotoUrl,
+                      name: a.sponsors.firstOrNull ?? '',
+                      color: party_util.partyColor(party),
+                      size: 40,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
