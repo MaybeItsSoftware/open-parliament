@@ -80,7 +80,7 @@ NormalisedTranscript normaliseSpeeches({
       continue;
     }
 
-    if (speech.isDateHeading) {
+    if (speech.isDateHeading || _labelsNextQuestion(items, i)) {
       i++;
       continue;
     }
@@ -153,6 +153,31 @@ NormalisedTranscript normaliseSpeeches({
     speeches: result,
     anchors: cleanTimeAnchors(anchors),
   );
+}
+
+/// Whether the row at [index] is one of the labels Hansard sets above a Lords
+/// question, "Question" and "Asked by". The question under them names who
+/// asked it, so on screen they are stray words. Anywhere else they stay.
+bool _labelsNextQuestion(List<Speech> items, int index) {
+  bool isLabel(Speech s) {
+    if (s.hasNamedSpeaker) return false;
+    final tag = s.hrsTag.toLowerCase();
+    final text = s.speechText.trim();
+    return (tag == 'hs_debatetype' &&
+            (text == 'Question' || text == 'Questions')) ||
+        (tag == 'hs_tabledby' && text == 'Asked by');
+  }
+
+  final label = items[index];
+  if (!isLabel(label)) return false;
+  for (final next in items.skip(index + 1)) {
+    if (next.isTimestamp || isLabel(next)) continue;
+    return next.debateId == label.debateId &&
+        next.hasNamedSpeaker &&
+        next.isTabledBy &&
+        next.speechText.trimLeft().startsWith('To ask ');
+  }
+  return false;
 }
 
 /// Reduces raw [anchors] (in transcript order) to a strictly increasing
