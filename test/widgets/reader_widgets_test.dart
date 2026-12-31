@@ -93,8 +93,11 @@ void main() {
     expect(find.text('Asked by'), findsOneWidget);
   });
 
-  testWidgets('dragging the scrubber names the speaker', (tester) async {
-    final jumps = <int>[];
+  testWidgets('the scrubber moves in proportion and names the speaker', (
+    tester,
+  ) async {
+    final asked = <double>[];
+    final view = ValueNotifier<ScrubView>((top: 0, extent: 0.2));
     await tester.pumpWidget(
       _host(
         Align(
@@ -104,22 +107,31 @@ void main() {
             height: 400,
             child: PartyScrubber(
               colors: const [Colors.red, Colors.blue],
-              weights: const [1, 1],
-              current: ValueNotifier(0),
+              weights: const [3, 1],
+              view: view,
               labelFor: (i) => 'Speaker $i',
-              onScrub: jumps.add,
+              onScrub: (top) {
+                asked.add(top);
+                view.value = (top: top, extent: 0.2);
+              },
             ),
           ),
         ),
       ),
     );
     final top = tester.getTopLeft(find.byType(PartyScrubber));
-    final drag = await tester.startGesture(top + const Offset(14, 40));
-    await drag.moveBy(const Offset(0, 40));
-    await drag.moveBy(const Offset(0, 220));
+    // The handle is 80 of 400 tall. Taken by its middle and pulled half the
+    // remaining 320, the screen is halfway down the 0.8 that can scroll.
+    final drag = await tester.startGesture(top + const Offset(22, 40));
+    await drag.moveBy(const Offset(0, 30));
+    await drag.moveBy(const Offset(0, 130));
     await tester.pump();
+    expect(asked.last, closeTo(0.4, 0.001));
+    expect(find.text('Speaker 0'), findsOneWidget);
+    await drag.moveBy(const Offset(0, 300));
+    await tester.pump();
+    expect(asked.last, closeTo(0.8, 0.001));
     expect(find.text('Speaker 1'), findsOneWidget);
-    expect(jumps.last, 1);
     await drag.up();
     await tester.pump();
     expect(find.text('Speaker 1'), findsNothing);

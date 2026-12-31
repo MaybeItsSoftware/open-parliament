@@ -3,52 +3,73 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Thin bar down the right of the transcript: the whole debate at once, one
-/// party-coloured stretch per speech. Tap or drag to move; while dragging it
-/// names the speaker under the finger.
+/// Which part of the transcript is on screen, as fractions of its full height.
+typedef ScrubView = ({double top, double extent});
+
+/// The bar down the right of the transcript: the whole debate at once, drawn to
+/// scale, one party-coloured stretch per speech. The handle covers the part on
+/// screen. Drag it, or tap elsewhere to go there; while dragging it names the
+/// speaker being passed.
 class PartyScrubber extends StatefulWidget {
   final List<Color> colors;
 
-  /// Relative height of each speech, same length as [colors].
+  /// Height of each row, same length as [colors]. Any unit.
   final List<double> weights;
 
-  /// Index of the speech at the top of the transcript.
-  final ValueListenable<int> current;
+  final ValueListenable<ScrubView> view;
 
-  /// Preview text for a speech, e.g. "Lisa Nandy, 09:45".
+  /// Preview text for a row, e.g. "Lisa Nandy, 09:45".
   final String Function(int index) labelFor;
-  final ValueChanged<int> onScrub;
+
+  /// Asks for the top of the screen to move to this fraction of the height.
+  final ValueChanged<double> onScrub;
 
   const PartyScrubber({
     super.key,
     required this.colors,
     required this.weights,
-    required this.current,
+    required this.view,
     required this.labelFor,
     required this.onScrub,
   });
 
-  /// Width of the touch area; the bar itself is much thinner.
-  static const double width = 28;
+  /// Width of the touch area; the bar itself is thinner.
+  static const double width = 44;
+
+  static const double barWidth = 10;
+
+  /// Smallest handle that can still be grabbed.
+  static const double minHandle = 48;
 
   @override
   State<PartyScrubber> createState() => _PartyScrubberState();
 }
 
+/// The handle's top and height on a bar [height] tall.
+(double, double) _handle(ScrubView view, double height) {
+  final size = math.min(
+    height,
+    math.max(PartyScrubber.minHandle, view.extent * height),
+  );
+  final travel = 1 - view.extent;
+  final at = travel <= 0 ? 0.0 : (view.top / travel).clamp(0.0, 1.0);
+  return (at * (height - size), size);
+}
+
 class _PartyScrubberState extends State<PartyScrubber> {
-  int? _dragIndex;
+  /// Where on the handle the finger took hold; null when not dragging.
+  double? _grip;
   double _dragY = 0;
 
-  /// Cumulative fractions of the bar, one per speech plus the closing 1.
+  /// Cumulative fractions of the bar, one per row plus the closing 1.
   List<double> get _stops {
     final total = widget.weights.fold<double>(0, (a, b) => a + b);
-    final stops = <double>[0];
     var sum = 0.0;
-    for (final weight in widget.weights) {
-      sum += weight;
-      stops.add(total <= 0 ? 0 : sum / total);
-    }
-    return stops;
+    return [
+      0,
+      for (final weight in widget.weights)
+        total <= 0 ? 0 : (sum += weight) / total,
+    ];
   }
 
   int _indexAt(double fraction, List<double> stops) {
@@ -65,23 +86,32 @@ class _PartyScrubberState extends State<PartyScrubber> {
     return lo;
   }
 
-  void _scrubTo(double y, double height, List<double> stops) {
-    if (widget.colors.isEmpty || height <= 0) return;
-    final index = _indexAt((y / height).clamp(0.0, 1.0), stops);
-    final changed = index != _dragIndex;
-    setState(() {
-      _dragIndex = index;
-      _dragY = y.clamp(0.0, height);
-    });
-    if (changed) widget.onScrub(index);
+  void _start(double y, double height) {
+    final (top, size) = _handle(widget.view.value, height);
+    // Taking hold of the handle leaves it where it is; anywhere else brings
+    // its middle to the finger.
+    _grip = y >= top && y <= top + size ? y - top : size / 2;
+    _scrubTo(y, height);
   }
 
-  void _end() => setState(() => _dragIndex = null);
+  void _scrubTo(double y, double height) {
+    final grip = _grip;
+    if (grip == null || widget.colors.isEmpty || height <= 0) return;
+    final view = widget.view.value;
+    final (_, size) = _handle(view, height);
+    final room = height - size;
+    final at = room <= 0 ? 0.0 : ((y - grip) / room).clamp(0.0, 1.0);
+    setState(() => _dragY = y.clamp(0.0, height));
+    widget.onScrub(at * math.max(0, 1 - view.extent));
+  }
 
-  void _step(int by) {
-    final last = widget.colors.length - 1;
-    if (last < 0) return;
-    widget.onScrub((widget.current.value + by).clamp(0, last));
+  void _end() => setState(() => _grip = null);
+
+  void _step(int pages) {
+    final view = widget.view.value;
+    widget.onScrub(
+      (view.top + pages * view.extent).clamp(0.0, math.max(0, 1 - view.extent)),
+    );
   }
 
   @override
@@ -91,7 +121,6 @@ class _PartyScrubberState extends State<PartyScrubber> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        final drag = _dragIndex;
         return Stack(
           clipBehavior: Clip.none,
           children: [
@@ -103,31 +132,29 @@ class _PartyScrubberState extends State<PartyScrubber> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (d) {
-                  _scrubTo(d.localPosition.dy, height, stops);
+                  _start(d.localPosition.dy, height);
                   _end();
                 },
-                onVerticalDragStart:
-                    (d) => _scrubTo(d.localPosition.dy, height, stops),
+                onVerticalDragDown: (d) => _dragY = d.localPosition.dy,
+                // From where the finger went down, not where the drag was
+                // recognised, or the handle would lag by the touch slop.
+                onVerticalDragStart: (d) => _start(_dragY, height),
                 onVerticalDragUpdate:
-                    (d) => _scrubTo(d.localPosition.dy, height, stops),
+                    (d) => _scrubTo(d.localPosition.dy, height),
                 onVerticalDragEnd: (_) => _end(),
                 onVerticalDragCancel: _end,
-                child: ValueListenableBuilder<int>(
-                  valueListenable: widget.current,
-                  builder:
-                      (context, current, _) => CustomPaint(
-                        size: Size(PartyScrubber.width, height),
-                        painter: _ScrubberPainter(
-                          colors: widget.colors,
-                          stops: stops,
-                          current: drag ?? current,
-                          handle: scheme.onSurface,
-                        ),
-                      ),
+                child: CustomPaint(
+                  size: Size(PartyScrubber.width, height),
+                  painter: _ScrubberPainter(
+                    colors: widget.colors,
+                    stops: stops,
+                    view: widget.view,
+                    handle: scheme.onSurface,
+                  ),
                 ),
               ),
             ),
-            if (drag != null && drag < widget.colors.length)
+            if (_grip != null && widget.colors.isNotEmpty)
               Positioned(
                 right: PartyScrubber.width + 2,
                 top: (_dragY - 18).clamp(0.0, math.max(0.0, height - 36)),
@@ -142,13 +169,19 @@ class _PartyScrubberState extends State<PartyScrubber> {
                           horizontal: 12,
                           vertical: 8,
                         ),
-                        child: Text(
-                          widget.labelFor(drag),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onInverseSurface,
-                            fontSize: 13,
+                        child: ValueListenableBuilder<ScrubView>(
+                          valueListenable: widget.view,
+                          // Whoever is just below the top of the screen.
+                          builder: (context, view, _) => Text(
+                            widget.labelFor(
+                              _indexAt(view.top + view.extent * 0.15, stops),
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: scheme.onInverseSurface,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ),
@@ -166,55 +199,52 @@ class _PartyScrubberState extends State<PartyScrubber> {
 class _ScrubberPainter extends CustomPainter {
   final List<Color> colors;
   final List<double> stops;
-  final int current;
+  final ValueListenable<ScrubView> view;
   final Color handle;
 
-  const _ScrubberPainter({
+  _ScrubberPainter({
     required this.colors,
     required this.stops,
-    required this.current,
+    required this.view,
     required this.handle,
-  });
+  }) : super(repaint: view);
 
-  static const double _barWidth = 6;
-  static const double _right = 9;
+  static const double _right = 6;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (colors.isEmpty) return;
-    final left = size.width - _right - _barWidth;
+    const width = PartyScrubber.barWidth;
+    final left = size.width - _right - width;
     // Long debates have more speeches than room for gaps between them.
     final gap = math.min(2.0, size.height / colors.length * 0.3);
     final paint = Paint();
     for (var i = 0; i < colors.length; i++) {
       final top = stops[i] * size.height;
-      final height = math.max(0.5, (stops[i + 1] - stops[i]) * size.height - gap);
+      final height =
+          math.max(0.5, (stops[i + 1] - stops[i]) * size.height - gap);
       paint.color = colors[i];
-      canvas.drawRect(Rect.fromLTWH(left, top, _barWidth, height), paint);
+      canvas.drawRect(Rect.fromLTWH(left, top, width, height), paint);
     }
-    if (current < 0 || current >= colors.length) return;
-    final top = stops[current] * size.height;
-    final height = math.max(20.0, (stops[current + 1] - stops[current]) * size.height);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          left - 4,
-          math.min(top, size.height - height),
-          _barWidth + 8,
-          height,
-        ),
-        const Radius.circular(4),
-      ),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = handle,
+    final (top, height) = _handle(view.value, size.height);
+    final shape = RRect.fromRectAndRadius(
+      Rect.fromLTWH(left - 4, top, width + 8, height),
+      const Radius.circular(5),
     );
+    canvas
+      ..drawRRect(shape, Paint()..color = handle.withValues(alpha: 0.14))
+      ..drawRRect(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = handle,
+      );
   }
 
   @override
   bool shouldRepaint(_ScrubberPainter old) =>
-      old.current != current ||
+      old.view != view ||
       old.handle != handle ||
       !listEquals(old.colors, colors) ||
       !listEquals(old.stops, stops);

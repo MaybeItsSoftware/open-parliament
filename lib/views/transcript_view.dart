@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +12,7 @@ import '../models/member.dart';
 import '../models/saved_speech.dart';
 import '../models/speech.dart';
 import '../services/parliamentary_data_service.dart';
+import '../utils/reader_extents.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../utils/speaker_identity.dart';
@@ -81,8 +83,12 @@ class _TranscriptViewState extends State<TranscriptView>
   final ItemPositionsListener _positionsListener =
       ItemPositionsListener.create();
 
-  /// Speech at the top of the list, for the scrubber handle.
-  final ValueNotifier<int> _topSpeech = ValueNotifier(0);
+  // The scrollbar: what is on screen, and how tall each row of the list is.
+  final ValueNotifier<ScrubView> _scrubView =
+      ValueNotifier((top: 0, extent: 1));
+  ReaderExtents _extents = ReaderExtents(const []);
+  Object? _extentsFor;
+  double _viewportHeight = 0;
 
   /// Set once "Read the exchange" is chosen on the PMQs opener.
   bool _readingPmqs = false;
@@ -148,7 +154,7 @@ class _TranscriptViewState extends State<TranscriptView>
     _vm.removeListener(_scrollToInitialSpeech);
     _focusTimer?.cancel();
     _trayController.dispose();
-    _topSpeech.dispose();
+    _scrubView.dispose();
     _pageController.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -176,7 +182,71 @@ class _TranscriptViewState extends State<TranscriptView>
       setState(() => _scrolled = scrolled);
     }
 
-    _topSpeech.value = (topItem.index - _speechListStartIndex).clamp(0, 1 << 30);
+    _measureRows(positions, topItem);
+  }
+
+  /// Records the heights of the rows now built, and where the screen is.
+  void _measureRows(Iterable<ItemPosition> positions, ItemPosition top) {
+    final viewport = _viewportHeight;
+    if (viewport <= 0 || top.index >= _extents.length) return;
+    for (final p in positions) {
+      _extents.measure(
+        p.index,
+        (p.itemTrailingEdge - p.itemLeadingEdge) * viewport,
+      );
+    }
+    final total = _extents.total;
+    if (total <= 0) return;
+    final offset =
+        _extents.starts[top.index] - top.itemLeadingEdge * viewport;
+    final extent = math.min(1.0, viewport / total);
+    _scrubView.value = (
+      top: (offset / total).clamp(0.0, 1 - extent),
+      extent: extent,
+    );
+  }
+
+  /// Puts the top of the screen at [fraction] of the transcript's height.
+  void _scrubTo(double fraction) {
+    final viewport = _viewportHeight;
+    if (!_scrollController.isAttached || viewport <= 0) return;
+    final total = _extents.total;
+    final (index, into) = _extents.locate(
+      math.min(fraction * total, math.max(0, total - viewport)),
+    );
+    _scrollController.jumpTo(index: index, alignment: -into / viewport);
+    // Unmeasured rows are estimates, so a jump to the foot can leave a gap
+    // under the last one; close it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.isAttached) return;
+      for (final p in _positionsListener.itemPositions.value) {
+        if (p.index == _extents.length - 1 &&
+            p.itemTrailingEdge < 0.999 &&
+            _extents.total > viewport) {
+          _scrollController.jumpTo(
+            index: p.index,
+            alignment: p.itemLeadingEdge + 1 - p.itemTrailingEdge,
+          );
+        }
+      }
+    });
+  }
+
+  /// A starting guess at each row's height, before it has been laid out.
+  List<double> _estimateRows(TranscriptViewModel vm, double width) {
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final perLine = math.max(20.0, (width - 40) / (7.6 * scale));
+    final line = 25.0 * scale;
+    return [
+      // The debate's header row.
+      120,
+      for (final s in vm.speeches)
+        if (s.isDivision)
+          180
+        else
+          (s.speechText.length / perLine).ceil() * line +
+              (s.isContinuation || !s.hasNamedSpeaker ? 16 : 72),
+    ];
   }
 
   void _scrollToInitialSpeech() {
@@ -386,9 +456,15 @@ class _TranscriptViewState extends State<TranscriptView>
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            right: PartyScrubber.width - 8,
-                            child: SelectionArea(
-                              child: _buildTranscriptList(vm),
+                            // The touch area overlaps the text's own margin.
+                            right: PartyScrubber.width - 16,
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                _layOutScrubber(vm, box.biggest);
+                                return SelectionArea(
+                                  child: _buildTranscriptList(vm),
+                                );
+                              },
                             ),
                           ),
                           Positioned(
@@ -868,20 +944,51 @@ class _TranscriptViewState extends State<TranscriptView>
 
   // ─── Scrubber ───────────────────────────────────────────────────────────────
 
+  void _layOutScrubber(TranscriptViewModel vm, Size size) {
+    _viewportHeight = size.height;
+    final key = (
+      vm.speeches.length,
+      vm.speeches.firstOrNull?.id,
+      vm.speeches.lastOrNull?.id,
+      size.width,
+    );
+    if (key == _extentsFor) return;
+    _extentsFor = key;
+    _extents = ReaderExtents(_estimateRows(vm, size.width));
+    // The bar is beside the list, and was built before this was known.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   Widget _buildScrubber(TranscriptViewModel vm) {
     final theme = Theme.of(context);
+    // Rebuilt as rows are measured, so the stretches stay to scale.
+    return ValueListenableBuilder<ScrubView>(
+      valueListenable: _scrubView,
+      builder: (context, _, _) => _scrubber(vm, theme),
+    );
+  }
+
+  Widget _scrubber(TranscriptViewModel vm, ThemeData theme) {
+    final starts = _extents.starts;
+    final ready = _extents.length == vm.speeches.length + _speechListStartIndex;
     return PartyScrubber(
       colors: [
+        Colors.transparent,
         for (final s in vm.speeches)
           _scrubberColor(s, vm.memberForSpeech(s), theme),
       ],
-      // Longer speeches take more of the bar, within limits.
-      weights: [
-        for (final s in vm.speeches)
-          s.speechText.length.clamp(120, 4000).toDouble(),
-      ],
-      current: _topSpeech,
-      labelFor: (index) {
+      weights: ready
+          ? [
+              for (var i = 0; i + 1 < starts.length; i++)
+                starts[i + 1] - starts[i],
+            ]
+          : List.filled(vm.speeches.length + _speechListStartIndex, 1),
+      view: _scrubView,
+      labelFor: (row) {
+        final index =
+            (row - _speechListStartIndex).clamp(0, vm.speeches.length - 1);
         final speech = vm.speeches[index];
         final name = speech.isDivision
             ? 'Vote'
@@ -891,11 +998,7 @@ class _TranscriptViewState extends State<TranscriptView>
         final time = vm.estimatedTimeForSpeechIndex(index);
         return time == null ? name : '$name, $time';
       },
-      onScrub: (index) {
-        if (_scrollController.isAttached) {
-          _scrollController.jumpTo(index: index + _speechListStartIndex);
-        }
-      },
+      onScrub: _scrubTo,
     );
   }
 
