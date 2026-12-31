@@ -6,4 +6,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${CUTOUTS_KEY:?CUTOUTS_KEY is required to unpack the portrait cutouts}"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:CUTOUTS_KEY \
-  -in secrets/cutouts.tar.enc | tar -xf - -C assets/cutouts
+  -in scripts/cutouts/portraits.tar.enc | tar -xf - -C assets/cutouts
