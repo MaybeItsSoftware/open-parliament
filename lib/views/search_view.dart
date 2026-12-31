@@ -12,6 +12,7 @@ import '../utils/council_control.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../viewmodels/constituency_map_viewmodel.dart';
 import '../viewmodels/search_viewmodel.dart';
+import '../widgets/common/drag_closes_keyboard.dart';
 import '../widgets/common/plain_row.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/section_heading.dart';
@@ -104,11 +105,19 @@ class _SearchViewState extends State<SearchView> {
         builder: (context, vm, _) {
           return Scaffold(
             appBar: const ScreenAppBar(title: 'Search'),
-            body: Column(
+            // The keyboard covers the tab bar, so a tap on anything that isn't
+            // a control has to put it away.
+            body: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _focusNode.unfocus,
+              child: Column(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: TextField(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
                     controller: _controller,
                     focusNode: _focusNode,
                     autofocus: true,
@@ -128,11 +137,29 @@ class _SearchViewState extends State<SearchView> {
                             ),
                     ),
                   ),
+                      ),
+                      ListenableBuilder(
+                        listenable: _focusNode,
+                        builder: (context, _) => _focusNode.hasFocus
+                            ? IconButton(
+                                tooltip: 'Close keyboard',
+                                icon: const Icon(Icons.keyboard_hide_outlined),
+                                onPressed: _focusNode.unfocus,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
                 if (vm.isLoading)
                   const LinearProgressIndicator(minHeight: 2),
-                Expanded(child: _buildResults(context, vm)),
+                Expanded(
+                  child: DragClosesKeyboard(
+                    child: _buildResults(context, vm),
+                  ),
+                ),
               ],
+              ),
             ),
           );
         },
@@ -160,6 +187,7 @@ class _SearchViewState extends State<SearchView> {
     if (results.isEmpty && !vm.isLoading) {
       children.add(_buildPrompt(context, 'No results found.'));
       return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: children,
       );
@@ -241,7 +269,7 @@ class _SearchViewState extends State<SearchView> {
     }
 
     return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: children,
     );
@@ -250,7 +278,7 @@ class _SearchViewState extends State<SearchView> {
   Widget _buildRecent() {
     if (_recent.isEmpty) return const SizedBox.shrink();
     return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SectionHeading('Recent'),
         for (final term in _recent)

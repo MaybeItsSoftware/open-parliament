@@ -48,6 +48,41 @@ void main() {
     expect(find.text('Wigan'), findsOneWidget);
   });
 
+  testWidgets('search keyboard can be put away, so the tabs are reachable',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'recent_searches': ['Wigan'],
+    });
+    await tester.pumpWidget(Provider<ParliamentaryDataService>.value(
+      value: _Service(),
+      child: const MaterialApp(home: SearchView()),
+    ));
+    await tester.pumpAndSettle();
+
+    Future<void> reopen() async {
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+    }
+
+    await tester.tap(find.byTooltip('Close keyboard'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.byTooltip('Close keyboard'), findsNothing);
+
+    await reopen();
+    await tester.tapAt(tester.getCenter(find.byType(Scaffold)) +
+        const Offset(0, 150));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // A list too short to scroll still closes it when dragged.
+    await reopen();
+    await tester.drag(find.text('Wigan'), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('settings: theme segments and the clear cache list',
       (tester) async {
     final theme = ThemeService();
