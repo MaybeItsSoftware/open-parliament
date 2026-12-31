@@ -6,6 +6,7 @@ import '../models/act.dart';
 import '../services/legislation_service.dart';
 import '../utils/act_text.dart';
 import '../utils/uk_dates.dart';
+import '../widgets/common/motion.dart';
 import 'act_view.dart';
 
 /// Acts by month of Royal Assent, newest first.
@@ -103,11 +104,14 @@ class _ActsTabState extends State<ActsTab> {
     }
     return RefreshIndicator(
       onRefresh: _refresh,
-      child: ListView.builder(
+      child: SettleScope(
+        child: ListView.builder(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: _acts.length + (_hasMore ? 1 : 0),
-        itemBuilder: (context, i) {
+        itemBuilder: (context, i) => SettleIn(
+          index: i,
+          child: Builder(builder: (context) {
           if (i == _acts.length) return _footer();
           final act = _acts[i];
           final previous = i == 0 ? null : _acts[i - 1].date;
@@ -137,7 +141,9 @@ class _ActsTabState extends State<ActsTab> {
               row,
             ],
           );
-        },
+          }),
+        ),
+        ),
       ),
     );
   }

@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 
 import '../services/parliamentary_data_service.dart';
 import '../utils/party_colors.dart';
 import '../viewmodels/date_selector_viewmodel.dart';
 import '../widgets/common/cutout_index.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/party_cutout.dart';
 import '../widgets/common/plain_row.dart';
 import '../widgets/common/section_heading.dart';
@@ -57,6 +59,9 @@ class _DateSelectorViewState extends State<DateSelectorView> {
   /// Set while [_feedFuture] holds the result of a pull-to-refresh, so the
   /// previous result stays on screen instead of a spinner for that frame.
   bool _feedIsRefresh = false;
+
+  /// True while reading down the day, so the date bar is out of the way.
+  bool _barCollapsed = false;
 
   /// The day the screen opened on.
   DateTime? _landingDay;
@@ -210,12 +215,16 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                       constraints: BoxConstraints(maxWidth: maxWidth),
                       child: Column(
                         children: [
-                          _buildDateBar(context, vm, selectedDay),
+                          CollapsingHeader(
+                            collapsed: _barCollapsed,
+                            child: _buildDateBar(context, vm, selectedDay),
+                          ),
                           Expanded(
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onHorizontalDragEnd: (details) {
                                 final velocity = details.primaryVelocity ?? 0;
+                                if (velocity.abs() > 300) _showDateBar();
                                 if (velocity > 300) {
                                   unawaited(
                                     _shiftBySittingDay(vm, selectedDay, -1),
@@ -226,7 +235,12 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                                   );
                                 }
                               },
-                              child: _buildDebatesFeed(vm, selectedDay),
+                              child: NotificationListener<
+                                UserScrollNotification
+                              >(
+                                onNotification: _onFeedScroll,
+                                child: _buildDebatesFeed(vm, selectedDay),
+                              ),
                             ),
                           ),
                         ],
@@ -240,6 +254,26 @@ class _DateSelectorViewState extends State<DateSelectorView> {
         },
       ),
     );
+  }
+
+  /// Room a list needs beyond the screen before hiding the date bar, which
+  /// keeps a short day from flicking it in and out.
+  static const double _minCollapseExtent = 160;
+
+  bool _onFeedScroll(UserScrollNotification notification) {
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    if (notification.direction == ScrollDirection.reverse &&
+        metrics.maxScrollExtent > _minCollapseExtent) {
+      if (!_barCollapsed) setState(() => _barCollapsed = true);
+    } else if (notification.direction == ScrollDirection.forward) {
+      _showDateBar();
+    }
+    return false;
+  }
+
+  void _showDateBar() {
+    if (_barCollapsed) setState(() => _barCollapsed = false);
   }
 
   /// The sitting-day stepper; the date itself opens the calendar.
@@ -412,11 +446,19 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                     ))
                       _buildDebate(item, day, filter),
                   ];
-          list = ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 16),
-            itemCount: rows.length,
-            itemBuilder: (context, index) => rows[index],
+          list = SettleScope(
+            // A new day or chamber is new content; a refresh is not.
+            key: ValueKey((day, filter)),
+            child: ListView.builder(
+              // Each list starts at its own top.
+              key: ValueKey((day, filter)),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 16),
+              itemCount: rows.length,
+              itemBuilder:
+                  (context, index) =>
+                      SettleIn(index: index, child: rows[index]),
+            ),
           );
         }
         return _withTabs(
@@ -461,7 +503,11 @@ class _DateSelectorViewState extends State<DateSelectorView> {
                 ? _chamberFilter
                 : _ChamberFilter.all,
           ),
-          onSelected: (i) => setState(() => _chamberFilter = filters[i]),
+          onSelected:
+              (i) => setState(() {
+                _chamberFilter = filters[i];
+                _barCollapsed = false;
+              }),
         ),
         if (note != null)
           Container(

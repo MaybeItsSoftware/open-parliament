@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/saved_speech.dart';
 import '../services/saved_speeches_service.dart';
 import '../utils/uk_dates.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/plain_row.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/speech_actions_sheet.dart';
@@ -23,10 +24,14 @@ class SavedSpeechesView extends StatelessWidget {
       appBar: const ScreenAppBar(title: 'Saved'),
       body: items.isEmpty
           ? const _EmptyState()
-          : ListView.builder(
-              itemCount: items.length,
-              itemBuilder: (context, index) =>
-                  _SavedCard(speech: items[index]),
+          : SettleScope(
+              child: ListView.builder(
+                itemCount: items.length,
+                itemBuilder: (context, index) => SettleIn(
+                  index: index,
+                  child: _SavedCard(speech: items[index]),
+                ),
+              ),
             ),
     );
   }

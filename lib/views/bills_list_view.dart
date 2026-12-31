@@ -7,6 +7,7 @@ import '../services/legislation_service.dart';
 import '../services/parliamentary_data_service.dart';
 import '../utils/uk_dates.dart';
 import '../viewmodels/bills_list_viewmodel.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/plain_row.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
@@ -53,17 +54,21 @@ class _BillsListViewState extends State<BillsListView> {
         ),
       ),
       // Each tab loads when first opened and keeps its scroll position.
-      body: IndexedStack(
+      body: TabTransition(
         index: _tab,
-        children: [
-          const _BillList(comingUp: false),
-          _opened.contains(1)
-              ? const _BillList(comingUp: true)
-              : const SizedBox.shrink(),
-          _opened.contains(2)
-              ? ActsTab(service: widget.legislation)
-              : const SizedBox.shrink(),
-        ],
+        sideways: true,
+        child: IndexedStack(
+          index: _tab,
+          children: [
+            const _BillList(comingUp: false),
+            _opened.contains(1)
+                ? const _BillList(comingUp: true)
+                : const SizedBox.shrink(),
+            _opened.contains(2)
+                ? ActsTab(service: widget.legislation)
+                : const SizedBox.shrink(),
+          ],
+        ),
       ),
     );
   }
@@ -119,7 +124,8 @@ class _BillListState extends State<_BillList> {
         if (_vm.bills.isEmpty) return _buildEmpty();
         return RefreshIndicator(
           onRefresh: _vm.load,
-          child: ListView.builder(
+          child: SettleScope(
+            child: ListView.builder(
             controller: _scrollController,
             itemCount: _vm.bills.length + (_vm.hasMore ? 1 : 0),
             itemBuilder: (context, i) {
@@ -129,8 +135,9 @@ class _BillListState extends State<_BillList> {
                   child: Center(child: CircularProgressIndicator()),
                 );
               }
-              return _buildRow(_vm.bills[i]);
+              return SettleIn(index: i, child: _buildRow(_vm.bills[i]));
             },
+            ),
           ),
         );
       },

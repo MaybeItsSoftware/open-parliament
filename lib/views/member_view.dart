@@ -7,6 +7,7 @@ import '../models/member.dart';
 import '../services/parliamentary_data_service.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../viewmodels/member_viewmodel.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/amendment_sheet.dart';
 import '../widgets/common/party_cutout.dart';
 import '../widgets/common/plain_row.dart';
@@ -97,7 +98,15 @@ class _MemberViewState extends State<MemberView> {
               slivers: [
                 SliverAppBar(
                   pinned: true,
-                  title: _titleVisible ? Text(vm.member.name) : null,
+                  title: AnimatedOpacity(
+                    opacity: _titleVisible ? 1 : 0,
+                    duration:
+                        reduceMotion(context) ? Duration.zero : motionDuration,
+                    child: ExcludeSemantics(
+                      excluding: !_titleVisible,
+                      child: Text(vm.member.name),
+                    ),
+                  ),
                 ),
                 if (vm.isLoading)
                   const SliverFillRemaining(

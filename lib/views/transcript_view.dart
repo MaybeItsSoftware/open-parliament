@@ -17,6 +17,7 @@ import '../utils/speaker_identity.dart';
 import '../utils/webview_background.dart';
 import '../utils/webview_media_guard.dart';
 import '../viewmodels/transcript_viewmodel.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
 import '../widgets/party_scrubber.dart';
@@ -532,6 +533,10 @@ class _TranscriptViewState extends State<TranscriptView>
             onSelected: (index) {
               setState(() => _selectedPageIndex = index);
               if (_pageController.hasClients) {
+                if (reduceMotion(context)) {
+                  _pageController.jumpToPage(index);
+                  return;
+                }
                 _pageController.animateToPage(
                   index,
                   duration: const Duration(milliseconds: 300),

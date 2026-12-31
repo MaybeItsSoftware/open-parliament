@@ -10,6 +10,7 @@ import '../services/parliamentary_data_service.dart';
 import '../utils/seat_layout.dart';
 import '../viewmodels/house_seating_viewmodel.dart';
 import '../widgets/common/party_cutout.dart';
+import '../widgets/common/motion.dart';
 import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
 import '../widgets/person_avatar.dart';
@@ -115,7 +116,11 @@ class _HouseSeatingViewState extends State<HouseSeatingView> {
               onSelected: _showHouse,
             ),
           ),
-          body: _body(context),
+          body: TabTransition(
+            index: _vm.house.index,
+            sideways: true,
+            child: _body(context),
+          ),
           bottomNavigationBar:
               _vm.seats.isEmpty ? null : _tallyBar(context),
         );
