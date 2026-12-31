@@ -49,18 +49,25 @@ class HighlightedText extends StatelessWidget {
   final TextStyle? style;
   final TextAlign? textAlign;
 
+  /// How many characters at the start to set in [leadStyle]: a question's
+  /// number.
+  final int lead;
+  final TextStyle? leadStyle;
+
   const HighlightedText(
     this.text, {
     super.key,
     required this.query,
     this.style,
     this.textAlign,
+    this.lead = 0,
+    this.leadStyle,
   });
 
   @override
   Widget build(BuildContext context) {
     final marks = SavedMarks.of(context, text);
-    if (query.trim().isEmpty && marks.isEmpty) {
+    if (query.trim().isEmpty && marks.isEmpty && lead == 0) {
       return Text(text, style: style, textAlign: textAlign);
     }
     final theme = Theme.of(context);
@@ -82,7 +89,10 @@ class HighlightedText extends StatelessWidget {
       color: theme.colorScheme.onPrimaryContainer,
     );
     final spans = <InlineSpan>[];
-    var at = 0;
+    var at = lead;
+    if (lead > 0) {
+      spans.addAll(searched(text.substring(0, lead), style?.merge(leadStyle)));
+    }
     for (final mark in marks) {
       if (mark.start < at || mark.end > text.length) continue;
       if (mark.start > at) {

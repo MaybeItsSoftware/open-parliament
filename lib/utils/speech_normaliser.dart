@@ -289,6 +289,7 @@ _MergedProceduralBlock? _mergeCommitteeMembershipLines({
     speech: Speech(
       id: head.id,
       externalId: head.externalId,
+      uin: head.uin,
       debateId: head.debateId,
       debateTitle: head.debateTitle,
       itemType: head.itemType,

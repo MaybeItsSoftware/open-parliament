@@ -215,7 +215,7 @@ class DatabaseService {
     final path = await sittingDbPath(date);
     return openDatabase(
       path,
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE debates (
@@ -233,6 +233,7 @@ class DatabaseService {
             debate_title TEXT,
             root_debate_id TEXT,
             external_id  TEXT,
+            uin          TEXT,
             item_type    TEXT,
             hrs_tag      TEXT,
             member_id    INTEGER,
@@ -279,6 +280,11 @@ class DatabaseService {
           await db.execute(
             'ALTER TABLE speeches ADD COLUMN external_id TEXT',
           );
+        }
+        if (oldVersion < 8) {
+          // Left NULL on old rows; the data service re-fetches days whose
+          // questions have no reference number.
+          await db.execute('ALTER TABLE speeches ADD COLUMN uin TEXT');
         }
       },
     );

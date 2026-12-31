@@ -17,6 +17,7 @@ import '../services/parliamentary_data_service.dart';
 import '../services/saved_speeches_service.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
+import '../utils/questions.dart';
 import '../utils/quote_image.dart';
 import '../utils/reader_extents.dart';
 import '../utils/reader_highlights.dart';
@@ -745,6 +746,7 @@ class _TranscriptViewState extends State<TranscriptView>
               _searchMatches.isNotEmpty &&
               speechIndex == _searchMatches[_currentMatchPosition];
           final isFocused = speechIndex == _focusedSpeechIndex;
+          final place = _questionRows(vm)[speechIndex];
           final row = AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             color:
@@ -765,6 +767,7 @@ class _TranscriptViewState extends State<TranscriptView>
                   speech,
                   SpeechBlock(
                     speech: speech,
+                    isQuestion: place.role == QuestionRole.question,
                     member: member,
                     timeLabel: timeLabel,
                     onMemberTap: member != null
@@ -787,13 +790,72 @@ class _TranscriptViewState extends State<TranscriptView>
               ),
             ),
           );
-          if (index != _panelItem(vm)) return row;
+          final placed = _inExchange(place, row);
+          if (index != _panelItem(vm)) return placed;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_buildPmqsPanel(vm), row],
+            children: [_buildPmqsPanel(vm), placed],
           );
         },
       ),
+    );
+  }
+
+  List<QuestionRow> _questionCache = const [];
+  Object? _questionCacheFor;
+
+  /// Where each speech stands in question time, worked out once per list.
+  List<QuestionRow> _questionRows(TranscriptViewModel vm) {
+    final speeches = vm.speeches;
+    final key = (
+      speeches.length,
+      speeches.firstOrNull?.id,
+      speeches.lastOrNull?.id,
+    );
+    if (key != _questionCacheFor) {
+      _questionCacheFor = key;
+      _questionCache = questionRows(speeches);
+    }
+    return _questionCache;
+  }
+
+  /// Sets [row] in its exchange: the subject's name above its first row, and
+  /// a line down the side of the answers that ties them to the question.
+  Widget _inExchange(QuestionRow place, Widget row) {
+    final theme = Theme.of(context);
+    var child = row;
+    if (place.role == QuestionRole.reply) {
+      child = Container(
+        margin: const EdgeInsets.only(left: 14),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              width: 3,
+              color: theme.colorScheme.outlineVariant,
+            ),
+          ),
+        ),
+        child: row,
+      );
+    }
+    final heading = place.heading;
+    if (heading == null) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
+          child: Semantics(
+            header: true,
+            child: Text(
+              heading,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        child,
+      ],
     );
   }
 

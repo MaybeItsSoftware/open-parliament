@@ -490,7 +490,7 @@ class ParliamentaryDataService {
     final cached = await _loadSpeechesFromDb(date);
     // Rows cached before root_debate_id existed can't be grouped by root
     // debate — re-fetch the day once to backfill.
-    final isLegacy = cached.any((s) => s.rootDebateId == null);
+    final isLegacy = cached.any(_isLegacyRow);
     if (!isLegacy && !await _isSittingCacheStale(date, cached)) return cached;
     try {
       return await _fetchAndCacheSitting(date);
@@ -507,7 +507,7 @@ class ParliamentaryDataService {
   Future<List<Speech>?> getCachedSpeeches(String date) async {
     if (!await _db.sittingDbExists(date)) return null;
     final cached = await _loadSpeechesFromDb(date);
-    if (cached.any((s) => s.rootDebateId == null)) return null;
+    if (cached.any(_isLegacyRow)) return null;
     return cached;
   }
 
@@ -906,4 +906,8 @@ class ParliamentaryDataService {
     _councillorService.dispose();
     _councillorEnrichmentService.dispose();
   }
+
+  /// Cached before something the reader needs was stored.
+  static bool _isLegacyRow(Speech s) =>
+      s.rootDebateId == null || (s.hrsTag == 'Question' && s.uin == null);
 }

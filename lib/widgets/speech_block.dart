@@ -48,6 +48,9 @@ class SpeechBlock extends StatelessWidget {
   /// Opens save and send choices for the whole speech.
   final VoidCallback? onMore;
 
+  /// These words are a question.
+  final bool isQuestion;
+
   const SpeechBlock({
     super.key,
     required this.speech,
@@ -60,6 +63,7 @@ class SpeechBlock extends StatelessWidget {
     this.continuesBelow = false,
     this.opensQuote = false,
     this.onMore,
+    this.isQuestion = false,
   });
 
   @override
@@ -107,6 +111,7 @@ class SpeechBlock extends StatelessWidget {
       continuesBelow: continuesBelow,
       lords: lords,
       onMore: onMore,
+      isQuestion: isQuestion,
     );
   }
 
