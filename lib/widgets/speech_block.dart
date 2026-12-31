@@ -101,6 +101,7 @@ class SpeechBlock extends StatelessWidget {
       onMemberTap: onMemberTap,
       searchQuery: searchQuery,
       continuesBelow: continuesBelow,
+      lords: lords,
     );
   }
 
@@ -173,6 +174,7 @@ class SpeechBlock extends StatelessWidget {
     }
 
     return ProceduralCard(
+      lords: lords,
       speech: speech,
       searchQuery: searchQuery,
       member: member,
@@ -336,7 +338,10 @@ class SpeechBlock extends StatelessWidget {
     final text = speech.speechText.trim();
     final lower = text.toLowerCase();
     final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(text);
+        StandingOrderHelpers.detectStandingOrders(
+      text,
+      house: lords ? 'Lords' : 'Commons',
+    );
 
     final isNegatived =
         lower.contains('negatived') || lower.contains('disagreed');

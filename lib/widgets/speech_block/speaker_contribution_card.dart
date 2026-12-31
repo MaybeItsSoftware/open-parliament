@@ -23,6 +23,9 @@ class SpeakerContributionCard extends StatelessWidget {
   /// The next row is more of this speech, so the two are drawn as one.
   final bool continuesBelow;
 
+  /// Which House's Standing Orders a mention refers to.
+  final bool lords;
+
   const SpeakerContributionCard({
     super.key,
     required this.speech,
@@ -31,6 +34,7 @@ class SpeakerContributionCard extends StatelessWidget {
     this.onMemberTap,
     this.searchQuery = '',
     this.continuesBelow = false,
+    this.lords = false,
   });
 
   @override
@@ -38,8 +42,10 @@ class SpeakerContributionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final speaker = speakerIdentityFor(speech, member);
-    final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(speech.speechText);
+    final standingOrders = StandingOrderHelpers.detectStandingOrders(
+      speech.speechText,
+      house: lords ? 'Lords' : 'Commons',
+    );
     // Prefer the party Hansard actually printed that day over the member's
     // current cached party, so debates stay accurate for MPs who have since
     // defected, lost the whip, or otherwise changed party.
