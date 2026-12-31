@@ -28,6 +28,14 @@ import 'package:open_parliament/viewmodels/transcript_viewmodel.dart';
 // ─── Manual mocks ──────────────────────────────────────────────────────────
 
 class _FakeParliamentaryDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   List<Speech>? cachedSpeechesResult;
 

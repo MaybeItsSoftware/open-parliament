@@ -689,6 +689,9 @@ class _TranscriptViewState extends State<TranscriptView>
                   searchQuery: _searchQuery,
                   lords: _isLords(vm),
                   onSeeVotes: (number) => _openDivision(vm, number),
+                  opensQuote: speech.isQuotedText &&
+                      (speechIndex == 0 ||
+                          !vm.speeches[speechIndex - 1].isQuotedText),
                   continuesBelow: speechIndex + 1 < vm.speeches.length &&
                       vm.speeches[speechIndex + 1].isContinuation,
                 ),
@@ -932,7 +935,10 @@ class _TranscriptViewState extends State<TranscriptView>
           displayDate: widget.displayDate,
           debateId: speech.debateId,
           debateTitle: speech.debateTitle,
-          speakerName: speaker.name,
+          speakerName: speech.quotedFrom.isEmpty
+              ? speaker.name
+              : '${speech.quotedFrom}, words from the Commons repeated in the '
+                  'Lords',
           speechText: text,
           savedAt: DateTime.now(),
           sourceUrl: _vm.hansardUrlFor(_vm.speeches[rows.first]),

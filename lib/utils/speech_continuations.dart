@@ -12,6 +12,10 @@ import '../models/speech.dart';
 /// A statement repeated in the other House is printed the same way but names
 /// nobody, so its paragraphs are marked [Speech.isQuotedText] instead.
 ///
+/// Written answers to petitions are printed the same way. The line
+/// introducing the answer names the minister, so the paragraphs after it are
+/// theirs; the petition before it is quoted words.
+///
 /// Runs on every read, so debates saved before this rule existed are fixed
 /// without being downloaded again.
 List<Speech> attributeContinuations(List<Speech> raw) {
@@ -20,6 +24,8 @@ List<Speech> attributeContinuations(List<Speech> raw) {
   var quoting = false;
   // Whether the row shown just above is this speaker's own words.
   var unbroken = false;
+  // The debate whose remaining paragraphs are a minister's written answer.
+  String? answeredDebate;
 
   for (final speech in raw) {
     // Printed times and column markers sit inside speeches.
@@ -34,6 +40,7 @@ List<Speech> attributeContinuations(List<Speech> raw) {
     final tag = speech.hrsTag.toLowerCase();
 
     if (speech.hasNamedSpeaker) {
+      answeredDebate = null;
       quoting = false;
       // "Hon. Members: More!" and "rose—" interrupt without taking over.
       if (speech.isInterjection) {
@@ -47,6 +54,40 @@ List<Speech> attributeContinuations(List<Speech> raw) {
         unbroken = true;
       }
       result.add(speech);
+      continue;
+    }
+
+    final answer = _writtenAnswer.firstMatch(speech.speechText.trim());
+    if (answer != null) {
+      speaker = Speech(
+        id: speech.id,
+        debateId: speech.debateId,
+        debateTitle: speech.debateTitle,
+        memberName: answer.group(2)!.trim(),
+        attributedTo: 'The ${answer.group(1)!.trim()} (${answer.group(2)!.trim()})',
+        speechText: '',
+        orderIndex: speech.orderIndex,
+      );
+      answeredDebate = speech.debateId;
+      quoting = false;
+      unbroken = false;
+      // The name and office follow on their own row, as after "Moved by".
+      result.add(speech.withText('Observations from', hrsTag: 'hs_TabledBy'));
+      continue;
+    }
+
+    if (answeredDebate == speech.debateId && speaker != null) {
+      result.add(speech.attributedAs(speaker, isContinuation: unbroken));
+      unbroken = true;
+      continue;
+    }
+
+    if (_petitionOpening.hasMatch(speech.speechText.trim())) {
+      quoting = speaker == null;
+    }
+    // The petition's reference number sits inside it.
+    if (quoting && _petitionNumber.hasMatch(speech.speechText.trim())) {
+      result.add(speech.asQuotedText());
       continue;
     }
 
@@ -115,6 +156,14 @@ final _notice = RegExp(
 );
 
 bool _isNotice(String text) => _notice.hasMatch(text.trim());
+
+/// "Observations from the Minister for Roads (Jane Smith):"
+final _writtenAnswer = RegExp(
+  r'^Observations from the ([^()]+?)\s*\(([^()]+)\)\s*:?$',
+);
+
+final _petitionOpening = RegExp(r'^The petition of ');
+final _petitionNumber = RegExp(r'^\[P\d+\]$');
 
 final _quotedStatement = RegExp(
   r'^The following .{0,80}(Statement|Answer|Question)\b.{0,160}'

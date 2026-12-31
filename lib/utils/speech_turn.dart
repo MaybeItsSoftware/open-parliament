@@ -33,5 +33,9 @@ List<int> speechRows(List<Speech> speeches, int index) {
       break;
     }
   }
+  // A written answer opens on an unnamed "Observations from" line.
+  if (rows.length > 1 && !speeches[rows.first].hasNamedSpeaker) {
+    rows.removeAt(0);
+  }
   return rows.contains(index) ? rows : [index];
 }

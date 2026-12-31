@@ -34,6 +34,14 @@ const _longTitle =
 /// a long title for every date — enough to drive the debate feed without
 /// hitting the network.
 class _FakeParliamentaryDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   @override
   Future<List<Speech>?> getCachedSpeeches(String date) async => null;

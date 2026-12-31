@@ -39,6 +39,9 @@ class SpeechBlock extends StatelessWidget {
   /// The next row is more of this speech, so no rule is drawn between them.
   final bool continuesBelow;
 
+  /// First row of words repeated from the Commons, so it says whose they are.
+  final bool opensQuote;
+
   /// Opens the voting list for a division, given its number that day.
   final ValueChanged<int>? onSeeVotes;
 
@@ -52,6 +55,7 @@ class SpeechBlock extends StatelessWidget {
     this.lords = false,
     this.onSeeVotes,
     this.continuesBelow = false,
+    this.opensQuote = false,
   });
 
   @override
@@ -107,17 +111,37 @@ class SpeechBlock extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: SizedBox(
         width: double.infinity,
-        child: HighlightedText(
-          speech.speechText.trim(),
-          query: searchQuery,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: 14.5,
-            height: 1.5,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (opensQuote && speech.quotedFrom.isNotEmpty) ...[
+              Text(
+                'Words of ${_midSentence(speech.quotedFrom)}, in the Commons',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            HighlightedText(
+              speech.speechText.trim(),
+              query: searchQuery,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14.5,
+                height: 1.5,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  static String _midSentence(String attribution) =>
+      attribution.startsWith('The ')
+          ? 'the ${attribution.substring(4)}'
+          : attribution;
 
   Widget _buildProceduralRow(BuildContext context, ThemeData theme) {
     final chairName = speech.inChairName;

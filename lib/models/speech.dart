@@ -39,6 +39,10 @@ class Speech {
   /// Worked out on read, never stored.
   final bool isQuotedText;
 
+  /// On repeated words, who first said them in the Commons, as Hansard names
+  /// them there. Looked up when the debate is opened, never stored.
+  final String quotedFrom;
+
   const Speech({
     required this.id,
     this.externalId = '',
@@ -56,6 +60,7 @@ class Speech {
     this.isContinuation = false,
     this.isQuotedText = false,
     this.isFollowOn = false,
+    this.quotedFrom = '',
   });
 
   /// This paragraph as part of [speaker]'s speech.
@@ -77,7 +82,22 @@ class Speech {
         isFollowOn: true,
       );
 
-  Speech asQuotedText() => Speech(
+  Speech withText(String text, {required String hrsTag}) => Speech(
+        id: id,
+        externalId: externalId,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberName: memberName,
+        attributedTo: attributedTo,
+        speechText: text,
+        timecode: timecode,
+        orderIndex: orderIndex,
+      );
+
+  Speech asQuotedText({String from = ''}) => Speech(
         id: id,
         externalId: externalId,
         debateId: debateId,
@@ -91,6 +111,7 @@ class Speech {
         timecode: timecode,
         orderIndex: orderIndex,
         isQuotedText: true,
+        quotedFrom: from,
       );
 
   /// Parses a speech from the Hansard debates API JSON response.
@@ -200,6 +221,7 @@ class Speech {
   /// True when the text marks a procedural event or decision outcome (verbal vote outcome,
   /// question put, bill stage result, amendment disposition, etc.) without being a spoken speech.
   bool get isEventTag {
+    if (isQuotedText) return false;
     if (hasNamedSpeaker && !isCollectiveSpeaker) return false;
     final t = speechText.trim();
     if (t.isEmpty) return false;

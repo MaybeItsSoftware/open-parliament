@@ -13,6 +13,14 @@ import 'package:open_parliament/models/speech.dart';
 import 'package:open_parliament/services/parliamentary_data_service.dart';
 
 class FakeTranscriptDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   @override
   Future<List<Speech>?> getCachedSpeeches(String date) async => null;

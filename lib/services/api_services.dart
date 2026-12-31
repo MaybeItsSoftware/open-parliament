@@ -475,6 +475,31 @@ class HansardApiService {
     return debates;
   }
 
+  /// Ids of the Commons debates on [date] headed exactly [title].
+  Future<List<String>> findCommonsDebateIds(String date, String title) async {
+    final response = await _client.getTimed(
+      Uri.parse('$_baseUrl/overview/sectiontrees.json').replace(
+        queryParameters: {
+          'house': 'Commons',
+          'date': date,
+          'section': 'Debate',
+        },
+      ),
+      headers: {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) return const [];
+    final tree = jsonDecode(response.body);
+    if (tree is! List) return const [];
+    final wanted = title.trim().toLowerCase();
+    return [
+      for (final section in tree.whereType<Map<String, dynamic>>())
+        for (final item in (section['SectionTreeItems'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          if ((item['Title'] as String? ?? '').trim().toLowerCase() == wanted)
+            item['ExternalId'] as String? ?? '',
+    ].where((id) => id.isNotEmpty).toList();
+  }
+
   /// Fetches all speeches for a single debate identified by [debateId].
   ///
   /// Every returned speech carries [debateId] as its `rootDebateId`, so

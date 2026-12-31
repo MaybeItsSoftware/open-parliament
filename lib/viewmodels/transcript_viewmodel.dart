@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/debate.dart';
@@ -5,6 +7,7 @@ import '../models/member.dart';
 import '../models/parliament_live_event.dart';
 import '../models/speech.dart';
 import '../services/parliamentary_data_service.dart';
+import '../utils/repeated_statement.dart';
 import '../utils/bill_helpers.dart';
 import '../utils/member_lookup_index.dart';
 import '../utils/parliament_live.dart' as live_url;
@@ -237,6 +240,38 @@ class TranscriptViewModel extends ChangeNotifier {
     await _loadMemberProfiles();
     _buildSpeakersIndex();
     _floor = _buildFloor();
+    unawaited(_nameRepeatedStatements(_speeches));
+  }
+
+  /// Puts a name to words repeated from the Commons. It needs that day's
+  /// record, so it happens after the debate is on screen, and the words stay
+  /// unnamed if it can't be matched.
+  Future<void> _nameRepeatedStatements(List<Speech> speeches) async {
+    var changed = false;
+    final named = [...speeches];
+    for (var i = 1; i < named.length; i++) {
+      if (!named[i].isQuotedText || named[i - 1].isQuotedText) continue;
+      final cited = citedSittingDate(named[i - 1].speechText, date);
+      if (cited == null) continue;
+      Speech? speaker;
+      try {
+        speaker = await _service.findRepeatedStatementSpeaker(
+          date: cited,
+          title: named[i].debateTitle,
+          paragraph: named[i].speechText,
+        );
+      } catch (_) {
+        // Offline, or Hansard unwell: the words still read without a name.
+      }
+      if (speaker == null) continue;
+      for (var j = i; j < named.length && named[j].isQuotedText; j++) {
+        named[j] = named[j].asQuotedText(from: speaker.attributedTo);
+        changed = true;
+      }
+    }
+    if (!changed || _isDisposed || !identical(speeches, _speeches)) return;
+    _speeches = named;
+    notifyListeners();
   }
 
   /// For a part of a debate (one question, say), times are read off the whole
