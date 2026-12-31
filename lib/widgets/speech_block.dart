@@ -36,6 +36,9 @@ class SpeechBlock extends StatelessWidget {
   /// The speech was made in the Lords, which words its votes differently.
   final bool lords;
 
+  /// The next row is more of this speech, so no rule is drawn between them.
+  final bool continuesBelow;
+
   /// Opens the voting list for a division, given its number that day.
   final ValueChanged<int>? onSeeVotes;
 
@@ -48,6 +51,7 @@ class SpeechBlock extends StatelessWidget {
     this.searchQuery = '',
     this.lords = false,
     this.onSeeVotes,
+    this.continuesBelow = false,
   });
 
   @override
@@ -72,6 +76,9 @@ class SpeechBlock extends StatelessWidget {
     if (speech.isCollectiveSpeaker) {
       return _buildCollectiveSpeaker(theme);
     }
+    if (speech.isQuotedText) {
+      return _buildQuotedText(theme);
+    }
     if (speech.isProceduralText) {
       return _buildProceduralRow(context, theme);
     }
@@ -89,6 +96,26 @@ class SpeechBlock extends StatelessWidget {
       timeLabel: timeLabel,
       onMemberTap: onMemberTap,
       searchQuery: searchQuery,
+      continuesBelow: continuesBelow,
+    );
+  }
+
+  /// Spoken words with nobody to put them to: a statement repeated from the
+  /// other House.
+  Widget _buildQuotedText(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: SizedBox(
+        width: double.infinity,
+        child: HighlightedText(
+          speech.speechText.trim(),
+          query: searchQuery,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontSize: 14.5,
+            height: 1.5,
+          ),
+        ),
+      ),
     );
   }
 
@@ -108,25 +135,14 @@ class SpeechBlock extends StatelessWidget {
     }
 
     if (speech.isTabledBy) {
+      // "Moved by" / "Asked by"; the name follows on its own row.
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        child: RichText(
-          text: TextSpan(
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            children: [
-              const TextSpan(text: 'Moved by '),
-              ...highlightedSpans(
-                text: speech.speechText,
-                query: searchQuery,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-                highlightStyle: TextStyle(
-                  backgroundColor: theme.colorScheme.tertiaryContainer,
-                  color: theme.colorScheme.onTertiaryContainer,
-                ),
-              ),
-            ],
+        child: HighlightedText(
+          speech.speechText.trim(),
+          query: searchQuery,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       );

@@ -23,6 +23,14 @@ class Speech {
   final String? timecode;
   final int orderIndex;
 
+  /// A further paragraph of the speech in the row above, which needs no name
+  /// of its own. Worked out on read, never stored.
+  final bool isContinuation;
+
+  /// Words repeated from the other House, printed without naming anyone.
+  /// Worked out on read, never stored.
+  final bool isQuotedText;
+
   const Speech({
     required this.id,
     required this.debateId,
@@ -36,7 +44,41 @@ class Speech {
     required this.speechText,
     this.timecode,
     required this.orderIndex,
+    this.isContinuation = false,
+    this.isQuotedText = false,
   });
+
+  /// This paragraph as part of [speaker]'s speech.
+  Speech attributedAs(Speech speaker, {required bool isContinuation}) => Speech(
+        id: id,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberId: speaker.memberId,
+        memberName: speaker.memberName,
+        attributedTo: speaker.attributedTo,
+        speechText: speechText,
+        timecode: timecode,
+        orderIndex: orderIndex,
+        isContinuation: isContinuation,
+      );
+
+  Speech asQuotedText() => Speech(
+        id: id,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberName: memberName,
+        attributedTo: attributedTo,
+        speechText: speechText,
+        timecode: timecode,
+        orderIndex: orderIndex,
+        isQuotedText: true,
+      );
 
   /// Parses a speech from the Hansard debates API JSON response.
   ///
@@ -160,14 +202,11 @@ class Speech {
       return true;
     }
 
-    if (t.endsWith('agreed to.') ||
-        t.endsWith('negatived.') ||
-        t.endsWith('disagreed to.') ||
-        t.endsWith('withdrawn.') ||
-        t.endsWith('read a Second time.') ||
-        t.endsWith('read the Third time.') ||
-        t.endsWith('added to the Bill.') ||
-        t.endsWith('stand part of the Bill.')) {
+    // How a decision line ends is also how a sentence in a speech or a clause
+    // of a bill can end, so those are ruled out first.
+    if (_decisionEnding.hasMatch(t) &&
+        !_quotationOrSubsection.hasMatch(t) &&
+        !_firstPerson.hasMatch(t)) {
       return true;
     }
 
@@ -184,15 +223,14 @@ class Speech {
   /// True when the speech text is a stage direction / action (e.g. "rose—").
   ///
   /// These are attributed to a member but describe a physical action rather
-  /// than spoken words. They end with an em-dash and are very short.
-  bool get isAction {
-    final t = speechText.trim();
-    if (t.isEmpty) return false;
-    if (!t.endsWith('—')) return false;
-    // Must be short — real speeches don't end mid-sentence with an em-dash.
-    if (t.length > 80) return false;
-    return true;
-  }
+  /// than spoken words. A broken-off sentence ("I think that—") and a clause
+  /// leading into its subsections also end in an em-dash, so only the
+  /// directions Hansard actually prints count.
+  bool get isAction =>
+      hasNamedSpeaker && _stageDirection.hasMatch(speechText.trim());
+
+  /// A passing interruption that leaves the person speaking on their feet.
+  bool get isInterjection => isCollectiveSpeaker || isAction;
 
   /// True when the speech text is a division (vote) result line.
   ///
@@ -221,7 +259,8 @@ class Speech {
   bool get isTabledBy => hrsTag.toLowerCase() == 'hs_tabledby';
   bool get isProcedureOutcome => hrsTag.toLowerCase() == 'hs_procedure';
 
-  bool get isProceduralText => !isTimestamp && !hasNamedSpeaker;
+  bool get isProceduralText =>
+      !isTimestamp && !hasNamedSpeaker && !isQuotedText;
 
   /// True for the boilerplate "The House met at …" / "The Committee met at …"
   /// procedural opener that normally fills its own one-speech debate.
@@ -345,6 +384,16 @@ class Speech {
     final m = ((seconds % 3600) ~/ 60).toString().padLeft(2, '0');
     return '$h:$m';
   }
+
+  static final _decisionEnding = RegExp(
+    r'(agreed to|negatived|withdrawn|read a Second time|read the Third time|'
+    r'added to the Bill|stand part of the Bill)\.$',
+  );
+  static final _quotationOrSubsection = RegExp('^["“‘(\']');
+  static final _firstPerson = RegExp(r'\b(I|we|We|my|My|our|Our|you|You)\b');
+  static final _stageDirection = RegExp(
+    r'^(rose|indicated\b[^—]{0,40}|signified\b[^—]{0,40})\s*—$',
+  );
 
   /// Strips basic HTML tags and decodes common HTML entities to plain text.
   static String _stripHtml(String html) {

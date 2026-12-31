@@ -1,0 +1,290 @@
+{
+ "longSpeech": {
+  "source": "Commons 2025-03-26",
+  "debateId": "AB0F9438-782E-4884-AFFC-0E30C18D1E36",
+  "title": " Tobacco and Vapes Bill",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517853,
+    "MemberId": 4008,
+    "AttributedTo": "Dame Caroline Dinenage",
+    "Value": "It is almost as if my right hon. Friend had read what is written next on my piece of paper. I was about to say that unfortunately we do not live in a … has the Minister weighed up their merits against the possible implications of the Bill?",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Timestamp",
+    "ItemId": 3202935,
+    "MemberId": null,
+    "AttributedTo": "",
+    "Value": "15:45:00",
+    "HRSTag": null,
+    "Timecode": "2025-03-26T15:45:00"
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517854,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "I want to talk mainly about new clause 2, which has been tabled in my name. In a rare example of things genuinely being as simple as they seem, the … of my constituents who bathe or swim in the Solent, and to the marine life there.",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517855,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Over 2 million cigarette butts are littered or dropped in the Gosport constituency, and that figure will be replicated in every constituency across … seas. In fact, they account for 66% of all littered items in the UK: it is pretty grim.",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   }
+  ]
+ },
+ "withdrawnSentence": {
+  "source": "Lords 2025-06-18",
+  "debateId": "C68D9114-6744-4631-B874-33E9E02BA56C",
+  "title": "Public Authorities (Fraud, Error and Recovery) Bill",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359591,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "On joint accounts, again, if a joint account is what we have to use, we will, but all of this can be avoided simply by somebody engaging in the first … way around that is to get in touch, discuss it and avoid these powers having to be used.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359592,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "I understand the points made from different directions of the Committee, but I hope that that is enough to allow the amendment to be withdrawn.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359593,
+    "MemberId": 4214,
+    "AttributedTo": "Lord Palmer of Childs Hill (LD)",
+    "Value": "I thank the Minister very much for responding in that manner, but it is rather like a court case where they say that the jury should disregard what … a very dangerous precedent, and I do not think the Minister is living in the real world.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   }
+  ]
+ },
+ "brokenOffSentence": {
+  "source": "Lords 2025-06-18",
+  "debateId": "037F70C3-AED9-4DE5-B5F7-D5DE08C91B75",
+  "title": "Care Workers: Foreign Worker Visas",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44358929,
+    "MemberId": 4696,
+    "AttributedTo": "The Lord Bishop of London",
+    "Value": "My Lords—",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   }
+  ]
+ },
+ "interrupted": {
+  "source": "Commons 2026-10-21",
+  "debateId": "7F602E1B-4212-4966-A19D-611F44D602EA",
+  "title": "Church Appointments (Repeal of Discriminatory Provision) Bill",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 51083730,
+    "MemberId": 345,
+    "AttributedTo": "Sir Edward Leigh",
+    "Value": "I think that—",
+    "HRSTag": "hs_Para",
+    "Timecode": "2026-10-21T16:09:42"
+   }
+  ]
+ },
+ "amendmentClause": {
+  "source": "Commons 2025-03-26",
+  "debateId": "AB0F9438-782E-4884-AFFC-0E30C18D1E36",
+  "title": " Tobacco and Vapes Bill",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517821,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Age verification in relation to tobacco and vaping products etc",
+    "HRSTag": "hs_7SmCapsHdg",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517822,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "“(1) The Tobacco and Primary Medical Services (Scotland) Act 2010 (asp 3) is amended as follows.",
+    "HRSTag": "hs_AmendmentLevel1",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517823,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "(2) In section 4 (age restrictions on sale of tobacco products etc)—",
+    "HRSTag": "hs_AmendmentLevel1",
+    "Timecode": null
+   }
+  ]
+ },
+ "quotedStatement": {
+  "source": "Lords 2025-06-18",
+  "debateId": "162ECFA1-D925-45CF-A73A-78D5C0A5BDC6",
+  "title": "Child Sexual Exploitation: Casey Report",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359234,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "The following Statement was made in the House of Commons on Monday 16 June.",
+    "HRSTag": "hs_Procedure",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359235,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "“With permission, I will update the House on the audit the Government commissioned from Baroness Casey on child sexual exploitation and grooming … behind bars and to provide the innocent victims of those crimes with support and justice.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359236,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "The House will be aware that on Friday seven men were found guilty of committing the most horrendous crimes in Rochdale between 2000 and 2006. They … fought for justice for all those years. They should never have been let down for so long.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44359237,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "The sexual exploitation of children by grooming gangs is one of the most horrific crimes. Children as young as 10, plied with drugs and alcohol, were … harm to victims and survivors throughout their lives and are a stain on our society.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   }
+  ]
+ },
+ "sittingSuspended": {
+  "source": "Lords 2025-11-26",
+  "debateId": "F64728EA-0C67-4B92-870B-D2F51CD5120F",
+  "title": "G20 and Ukraine",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 45675544,
+    "MemberId": 4170,
+    "AttributedTo": "Baroness Smith of Basildon (Lab)",
+    "Value": "My Lords, I fear I am in danger of repeating myself, but if it needs restating, I will do so. We have been absolutely clear that decisions on … it is for Ukraine to make decisions for its own sovereignty, and we will support Ukraine.",
+    "HRSTag": "hs_para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 45675545,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Sitting suspended.",
+    "HRSTag": "hs_Procedure",
+    "Timecode": null
+   }
+  ]
+ },
+ "askedBy": {
+  "source": "Lords 2025-06-18",
+  "debateId": "EE1E012F-EF4E-4BED-BE4B-FD5F67864906",
+  "title": "Abducted Ukrainian Children",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44358898,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Asked by",
+    "HRSTag": "hs_TabledBy",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 44358899,
+    "MemberId": 4231,
+    "AttributedTo": "Baroness Tyler of Enfield",
+    "Value": "To ask His Majesty’s Government what steps they are taking to support the safe return of abducted Ukrainian children forcibly removed to Russia and Belarus.",
+    "HRSTag": "hs_TabledBy",
+    "Timecode": null
+   }
+  ]
+ },
+ "quoteInSpeech": {
+  "source": "Commons 2025-03-26",
+  "debateId": "AB0F9438-782E-4884-AFFC-0E30C18D1E36",
+  "title": " Tobacco and Vapes Bill",
+  "items": [
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517873,
+    "MemberId": 4005,
+    "AttributedTo": "Bob Blackman",
+    "Value": "I welcome that intervention from the vice-chair of the all-party group. As we have said, smoking is not a free choice; it is an addiction peddled by an aggressive industry. I will come to some of the things that the hon. Gentleman has said.",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Timestamp",
+    "ItemId": 3202937,
+    "MemberId": null,
+    "AttributedTo": "",
+    "Value": "16:15:00",
+    "HRSTag": null,
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517879,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Banning online sales was recommended in the Khan review and by the World Health Organisation, which argues that internet sales constitute a “point-of-sale display” and",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517880,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "“inherently involve advertising and promotion”.",
+    "HRSTag": "hs_brev",
+    "Timecode": "2025-03-26T16:18:12"
+   },
+   {
+    "ItemType": "Contribution",
+    "ItemId": 43517881,
+    "MemberId": null,
+    "AttributedTo": null,
+    "Value": "Indeed, we can look up tobacco products on any of the major supermarkets’ websites and see reviews such as:",
+    "HRSTag": "hs_Para",
+    "Timecode": null
+   }
+  ]
+ }
+}

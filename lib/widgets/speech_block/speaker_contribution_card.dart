@@ -20,6 +20,9 @@ class SpeakerContributionCard extends StatelessWidget {
   /// within the speaker name and speech body. Empty when not searching.
   final String searchQuery;
 
+  /// The next row is more of this speech, so the two are drawn as one.
+  final bool continuesBelow;
+
   const SpeakerContributionCard({
     super.key,
     required this.speech,
@@ -27,6 +30,7 @@ class SpeakerContributionCard extends StatelessWidget {
     this.timeLabel,
     this.onMemberTap,
     this.searchQuery = '',
+    this.continuesBelow = false,
   });
 
   @override
@@ -48,41 +52,53 @@ class SpeakerContributionCard extends StatelessWidget {
         party_util.partyColor(partyKey, fallback: const Color(0xFF6C757D));
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
+      // A short paragraph with no name row above it must still start at the
+      // left.
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        16,
+        speech.isContinuation ? 0 : 12,
+        10,
+        continuesBelow ? 10 : 14,
       ),
+      decoration: continuesBelow
+          ? null
+          : BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onMemberTap,
-            child: Row(
-              children: [
-                // No circle for a speaker we can't match to a person.
-                if (member != null) ...[
-                  SpeakerPortrait(
-                    member: member,
-                    fallbackName: speaker.name,
-                    partyColor: partyColor,
-                    size: 38,
+          if (!speech.isContinuation) ...[
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onMemberTap,
+              child: Row(
+                children: [
+                  // No circle for a speaker we can't match to a person.
+                  if (member != null) ...[
+                    SpeakerPortrait(
+                      member: member,
+                      fallbackName: speaker.name,
+                      partyColor: partyColor,
+                      size: 38,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: _NameLine(
+                      speaker: speaker,
+                      timeLabel: timeLabel,
+                      searchQuery: searchQuery,
+                    ),
                   ),
-                  const SizedBox(width: 10),
                 ],
-                Expanded(
-                  child: _NameLine(
-                    speaker: speaker,
-                    timeLabel: timeLabel,
-                    searchQuery: searchQuery,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           HighlightedText(
             speech.speechText,
             query: searchQuery,

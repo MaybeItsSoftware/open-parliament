@@ -1,4 +1,5 @@
 import '../models/speech.dart';
+import 'speech_continuations.dart';
 import 'speech_timecodes.dart';
 
 /// Output of [normaliseSpeeches]: the display-ready list of speeches and the
@@ -22,6 +23,8 @@ class NormalisedTranscript {
 ///  - A contribution's own Hansard `Timecode` also becomes an anchor at its
 ///    position. These are noisy (stale repeats, values from earlier in the
 ///    day), so the anchors are cleaned by [cleanTimeAnchors] before use.
+///  - Follow-on paragraphs are given back to their speaker (see
+///    [attributeContinuations]).
 ///  - Date-heading rows are dropped.
 ///  - Repeated procedural headings (back-to-back duplicates) are collapsed.
 ///  - "Date phrases" matching the sitting [date] are dropped as redundant.
@@ -47,9 +50,10 @@ NormalisedTranscript normaliseSpeeches({
   int? printedIndex;
   int printedSeconds = 0;
 
+  final items = attributeContinuations(raw);
   int i = 0;
-  while (i < raw.length) {
-    final speech = raw[i];
+  while (i < items.length) {
+    final speech = items[i];
     if (speech.isTimestamp) {
       // The printed time is the record; the row's own Timecode is sometimes
       // left over from the previous item.
@@ -112,7 +116,7 @@ NormalisedTranscript normaliseSpeeches({
       }
 
       final mergedCommittee = _mergeCommitteeMembershipLines(
-        raw: raw,
+        raw: items,
         startIndex: i,
         redundantDatePhrases: redundantDatePhrases,
       );

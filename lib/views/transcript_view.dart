@@ -688,6 +688,8 @@ class _TranscriptViewState extends State<TranscriptView>
                   searchQuery: _searchQuery,
                   lords: _isLords(vm),
                   onSeeVotes: (number) => _openDivision(vm, number),
+                  continuesBelow: speechIndex + 1 < vm.speeches.length &&
+                      vm.speeches[speechIndex + 1].isContinuation,
                 ),
               ),
             ),
