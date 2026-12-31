@@ -67,6 +67,11 @@ The app follows a classic **MVVM-with-Provider** pattern, layered on top of a **
 
 If you change DB schema, you **must** add an `onUpgrade` migration — never edit `onCreate` for an existing version.
 
+## Motion and embedded video
+
+- Animations come from `widgets/common/motion.dart` (`TabTransition`, `SettleScope`/`SettleIn`, `CollapsingHeader`). Use `motionDuration`/`motionCurve` and respect `reduceMotion(context)`.
+- Any screen that hosts a `WebViewWidget` with media must mix in `WebViewMediaGuard` (`utils/webview_media_guard.dart`). Disposing the widget does not destroy the native web view, which keeps playing.
+
 ## Directory map
 
 ```

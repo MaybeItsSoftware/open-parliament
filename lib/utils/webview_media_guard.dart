@@ -25,8 +25,16 @@ const String holdMediaScript = '''
 })();
 ''';
 
-/// Lets the user press play again. Nothing resumes by itself.
-const String releaseMediaScript = 'window.__opHold = false;';
+/// Lifts the hold at the user's next touch on the page. Not before: the
+/// Parliament Live player restarts by itself when the app comes back.
+const String releaseMediaScript = '''
+(function(){
+  var lift = function(){ window.__opHold = false; };
+  ['pointerdown','touchstart','keydown'].forEach(function(type){
+    document.addEventListener(type, lift, {capture: true, once: true});
+  });
+})();
+''';
 
 /// Keeps a screen's web video from being heard once it can't be seen.
 ///

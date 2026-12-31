@@ -962,7 +962,7 @@ class _DebateSection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
+                      item.title.trim(),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontSize: big || item.isPmqs ? 21 : 17,
                         fontWeight: FontWeight.w700,
