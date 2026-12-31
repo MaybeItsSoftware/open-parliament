@@ -9,6 +9,7 @@ import '../utils/bill_helpers.dart';
 import '../utils/member_lookup_index.dart';
 import '../utils/parliament_live.dart' as live_url;
 import '../utils/party_tokens.dart';
+import '../utils/speaker_identity.dart';
 import '../utils/speech_normaliser.dart';
 import '../utils/speech_timecodes.dart';
 
@@ -42,6 +43,27 @@ class SpeakerEntry {
   });
 }
 
+/// How much one person said during Prime Minister's Questions.
+class FloorSpeaker {
+  final int? memberId;
+  final String name;
+  final Member? member;
+
+  /// Party as Hansard printed it, else the member's current party.
+  final String party;
+  final bool isPrimeMinister;
+  final int words;
+
+  const FloorSpeaker({
+    required this.memberId,
+    required this.name,
+    required this.member,
+    required this.party,
+    required this.isPrimeMinister,
+    required this.words,
+  });
+}
+
 /// View-model for the transcript screen.
 ///
 /// Loads speeches for a given sitting date, and exposes:
@@ -65,6 +87,9 @@ class TranscriptViewModel extends ChangeNotifier {
   List<TimeAnchor> _timeAnchors = const [];
   int? _sittingStartSeconds;
   String? _primaryDebateTitle;
+  String _metBody = 'House';
+  int? _pmqsStartIndex;
+  List<FloorSpeaker> _floor = const [];
   String? _relatedBillTitle;
   int? _relatedBillId;
 
@@ -90,6 +115,30 @@ class TranscriptViewModel extends ChangeNotifier {
   String? get sittingStartTimecode => _sittingStartSeconds != null
       ? formatSecondsAsTimecode(_sittingStartSeconds!)
       : null;
+  /// Who [sittingStartTimeLabel] is about: "House" or "Committee".
+  String get metBody => _metBody;
+
+  /// True when the loaded debate is Prime Minister's Questions. Hansard can
+  /// file it under the same root as the questions before it, so it counts
+  /// when PMQs is most of what is shown.
+  bool get isPmqs => _pmqsStartIndex != null;
+
+  /// Index of the first PMQs speech in [speeches].
+  int? get pmqsStartIndex => _pmqsStartIndex;
+
+  /// Everyone who spoke at PMQs, the Prime Minister first and then by words.
+  /// The Speaker is left out.
+  List<FloorSpeaker> get pmqsFloor => _floor;
+
+  /// Time the debate on screen began.
+  String? get debateStartTimeLabel {
+    final seconds = interpolateSecondsAtPosition(
+      _timeAnchors,
+      (_pmqsStartIndex ?? 0).toDouble(),
+    );
+    return seconds == null ? null : formatSecondsAsClockMinute(seconds);
+  }
+
   bool get isLoading => _isLoading;
   String? get error => _error;
 
@@ -137,20 +186,166 @@ class TranscriptViewModel extends ChangeNotifier {
     final debates = await _service.getDebatesForDate(date);
     final rootIds = debates.map((d) => d.id).toSet();
 
-    _sittingStartSeconds = _findSittingStartSeconds(allRawSpeeches);
     final rawSpeeches = initialDebateId != null
         ? _speechesForRootDebate(allRawSpeeches, rootIds, initialDebateId!)
         : allRawSpeeches;
 
+    final announcement =
+        _findSittingStart(allRawSpeeches, rawSpeeches, debates);
+    _sittingStartSeconds = announcement?.sittingStartSeconds;
+    _metBody = (announcement?.speechText.toLowerCase().contains('committee') ??
+            false)
+        ? 'Committee'
+        : 'House';
+
     final normalised = normaliseSpeeches(raw: rawSpeeches, date: date);
     _speeches = normalised.speeches;
-    _timeAnchors = normalised.anchors;
+    _timeAnchors =
+        _sectionAnchors(allRawSpeeches, rootIds) ?? normalised.anchors;
     _primaryDebateTitle = _computePrimaryDebateTitle(_speeches);
+    _pmqsStartIndex = _findPmqsStart(_speeches);
+    // A root made of several parts is named after the root, not whichever
+    // part happens to have the most speeches.
+    if (_speeches.map((s) => s.debateTitle.trim()).toSet().length > 1) {
+      for (final debate in debates) {
+        if (debate.id == initialDebateId && debate.title.trim().isNotEmpty) {
+          _primaryDebateTitle = debate.title.trim();
+        }
+      }
+    }
+    if (_pmqsStartIndex != null) {
+      _primaryDebateTitle = "Prime Minister's Questions";
+    }
     _primaryHouse = _computePrimaryHouseFromDebates(debates);
     _primarySection = _computePrimarySectionFromDebates(debates);
     _relatedBillTitle = detectBillTitle(_primaryDebateTitle ?? '');
     await _loadMemberProfiles();
     _buildSpeakersIndex();
+    _floor = _buildFloor();
+  }
+
+  /// For a part of a debate (one question, say), times are read off the whole
+  /// debate's timeline: the part on its own often starts with no timecode, or
+  /// with a stale one. Null when the view is not showing a part.
+  List<TimeAnchor>? _sectionAnchors(List<Speech> all, Set<String> rootIds) {
+    final wanted = initialDebateId;
+    if (wanted == null || rootIds.contains(wanted) || _speeches.isEmpty) {
+      return null;
+    }
+    final root = _speeches.first.rootDebateId;
+    if (root == null) return null;
+    final whole = normaliseSpeeches(
+      raw: _speechesForRootDebate(all, rootIds, root),
+      date: date,
+    );
+    final offset = whole.speeches.indexWhere((s) => s.id == _speeches.first.id);
+    if (offset < 0) return null;
+    return [
+      for (final a in whole.anchors)
+        TimeAnchor(
+          index: a.index - offset,
+          secondsSinceMidnight: a.secondsSinceMidnight,
+        ),
+    ];
+  }
+
+  /// The "met at" announcement for the place the shown debate was held. The
+  /// day's speeches also cover Westminster Hall, committees and the Lords,
+  /// which all sit at their own times.
+  static Speech? _findSittingStart(
+    List<Speech> all,
+    List<Speech> shown,
+    List<Debate> debates,
+  ) {
+    final venues = {for (final d in debates) d.id: '${d.house}|${d.section}'};
+    String? venueOf(Speech s) => venues[s.rootDebateId] ?? venues[s.debateId];
+
+    String? venue;
+    for (final speech in shown) {
+      venue = venueOf(speech);
+      if (venue != null) break;
+    }
+    for (final speech in all) {
+      if (!speech.isSittingStartAnnouncement) continue;
+      if (speech.sittingStartSeconds == null) continue;
+      if (venue == null || venueOf(speech) == venue) return speech;
+    }
+    return null;
+  }
+
+  static const _pmqsTitles = {'engagements', "prime minister's questions"};
+
+  int? _findPmqsStart(List<Speech> speeches) {
+    if (initialDebateId == null) return null;
+    final start = speeches.indexWhere(
+      (s) => _pmqsTitles.contains(
+        s.debateTitle.trim().toLowerCase().replaceAll('\u2019', "'"),
+      ),
+    );
+    if (start < 0 || (speeches.length - start) * 2 <= speeches.length) {
+      return null;
+    }
+    return start;
+  }
+
+  List<FloorSpeaker> _buildFloor() {
+    final start = _pmqsStartIndex;
+    if (start == null) return const [];
+    final words = <Object, int>{};
+    final first = <Object, FloorSpeaker>{};
+    final primeMinisters = <Object>{};
+    for (final speech in _speeches.skip(start)) {
+      if (!speech.hasNamedSpeaker ||
+          speech.isCollectiveSpeaker ||
+          speech.isAction ||
+          speech.isDivision) {
+        continue;
+      }
+      final member = memberForSpeech(speech);
+      final identity = speakerIdentityFor(speech, member);
+      if (isSpeakerRole(identity)) continue;
+      final id = speech.memberId ?? member?.id;
+      final Object key = id ?? identity.name;
+      if (identity.title.toLowerCase() == 'the prime minister') {
+        primeMinisters.add(key);
+      }
+      words[key] = (words[key] ?? 0) +
+          speech.speechText
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty)
+              .length;
+      first.putIfAbsent(
+        key,
+        () => FloorSpeaker(
+          memberId: id,
+          name: identity.name,
+          member: member,
+          party: identity.partyFromAttribution.isNotEmpty
+              ? identity.partyFromAttribution
+              : (member?.party ?? ''),
+          isPrimeMinister: false,
+          words: 0,
+        ),
+      );
+    }
+    final floor = [
+      for (final entry in first.entries)
+        FloorSpeaker(
+          memberId: entry.value.memberId,
+          name: entry.value.name,
+          member: entry.value.member,
+          party: entry.value.party,
+          isPrimeMinister: primeMinisters.contains(entry.key),
+          words: words[entry.key]!,
+        ),
+    ];
+    floor.sort((a, b) {
+      if (a.isPrimeMinister != b.isPrimeMinister) {
+        return a.isPrimeMinister ? -1 : 1;
+      }
+      return b.words.compareTo(a.words);
+    });
+    return floor;
   }
 
   static bool _sameSpeeches(List<Speech> a, List<Speech> b) =>
@@ -371,7 +566,9 @@ class TranscriptViewModel extends ChangeNotifier {
     return live_url.parliamentLivePlayerUrl(
       guid,
       parentUrl: launchUrl,
-      timecode: timecode,
+      timecode: timecode == null
+          ? null
+          : live_url.parliamentLiveInstant(date, timecode),
     );
   }
 
@@ -601,7 +798,11 @@ class TranscriptViewModel extends ChangeNotifier {
     final sectionByDebateId = {for (final d in debates) d.id: d.section};
 
     if (initialDebateId != null) {
-      final direct = sectionByDebateId[initialDebateId!];
+      // A single question isn't a root: it shares its root's section.
+      final direct = sectionByDebateId[initialDebateId!] ??
+          (_speeches.isEmpty
+              ? null
+              : sectionByDebateId[_speeches.first.rootDebateId]);
       return (direct == null || direct.trim().isEmpty) ? null : direct;
     }
 
@@ -734,15 +935,6 @@ class TranscriptViewModel extends ChangeNotifier {
       final candidate = (match.group(1) ?? '').trim();
       final token = canonicalPartyToken(candidate);
       if (token != null) return token;
-    }
-    return null;
-  }
-
-  int? _findSittingStartSeconds(List<Speech> speeches) {
-    for (final speech in speeches) {
-      if (!speech.isSittingStartAnnouncement) continue;
-      final seconds = speech.sittingStartSeconds;
-      if (seconds != null) return seconds;
     }
     return null;
   }

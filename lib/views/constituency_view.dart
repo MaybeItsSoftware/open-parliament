@@ -195,7 +195,7 @@ class _ConstituencyViewState extends State<ConstituencyView> {
                   const InteractionOptions(flags: InteractiveFlag.none),
             ),
             children: [
-              buildCartoLightTileLayer(context),
+              buildMapTileLayer(),
               PolygonLayer(
                 simplificationTolerance: 0.5,
                 polygons: [
@@ -210,6 +210,7 @@ class _ConstituencyViewState extends State<ConstituencyView> {
                     ),
                 ],
               ),
+              const MapCredit(),
             ],
           ),
         ),

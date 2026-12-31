@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'bills_list_view.dart';
-import 'bills_timeline_view.dart';
+import '../widgets/common/plain_row.dart';
 import 'constituency_map_view.dart';
 import 'date_selector_view.dart';
 import 'house_seating_view.dart';
@@ -31,15 +31,19 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const int _debatesIndex = 0;
+  static const int _searchIndex = 1;
   static const int _moreIndex = 4;
 
   late int _index = widget.initialIndex.clamp(0, _moreIndex - 1);
   late final Set<int> _visited = {_index};
 
-  static Widget _tabBody(int index) {
+  /// Bumped each time the Search tab is selected again.
+  final ValueNotifier<int> _searchFocus = ValueNotifier(0);
+
+  Widget _tabBody(int index) {
     switch (index) {
-      case 1:
-        return const SearchView();
+      case _searchIndex:
+        return SearchView(focusRequests: _searchFocus);
       case 2:
         return const BillsListView();
       case 3:
@@ -54,10 +58,24 @@ class _HomeShellState extends State<HomeShell> {
       _showMoreSheet();
       return;
     }
+    _select(index);
+    // A first visit focuses the field by itself.
+    if (index == _searchIndex) _searchFocus.value++;
+  }
+
+  void _select(int index) {
+    // Hidden tabs stay alive, so close any keyboard they opened.
+    if (index != _index) FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _index = index;
       _visited.add(index);
     });
+  }
+
+  @override
+  void dispose() {
+    _searchFocus.dispose();
+    super.dispose();
   }
 
   Future<void> _showMoreSheet() async {
@@ -77,7 +95,7 @@ class _HomeShellState extends State<HomeShell> {
     return PopScope(
       canPop: _index == _debatesIndex,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _index = _debatesIndex);
+        if (!didPop) _select(_debatesIndex);
       },
       child: Scaffold(
         // Each tab is its own Scaffold and handles the keyboard itself;
@@ -126,43 +144,42 @@ class _MoreSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget tile(IconData icon, String label, Widget Function() builder) {
-      return ListTile(
+    Widget row(IconData icon, String label, Widget Function() builder) {
+      return PlainRow(
+        title: label,
         leading: Icon(icon),
-        title: Text(label),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).pop(builder),
       );
     }
 
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          tile(
-            Icons.gavel_outlined,
-            'Acts of Parliament',
-            () => const BillsTimelineView(),
-          ),
-          tile(
-            Icons.event_seat_outlined,
-            'Chamber Seating',
-            () => const HouseSeatingView(),
-          ),
-          tile(
-            Icons.menu_book_outlined,
-            'Standing Orders',
-            () => const StandingOrdersView(),
-          ),
-          tile(
-            Icons.bookmark_outline,
-            'Saved',
-            () => const SavedSpeechesView(),
-          ),
-          const Divider(height: 1),
-          tile(Icons.settings_outlined, 'Settings', () => const SettingsView()),
-          const SizedBox(height: 8),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row(
+              Icons.bookmark_outline,
+              'Saved',
+              () => const SavedSpeechesView(),
+            ),
+            row(
+              Icons.chair_outlined,
+              'Chamber seating',
+              () => const HouseSeatingView(),
+            ),
+            row(
+              Icons.menu_book_outlined,
+              'Standing Orders',
+              () => const StandingOrdersView(),
+            ),
+            row(
+              Icons.settings_outlined,
+              'Settings',
+              () => const SettingsView(),
+            ),
+          ],
+        ),
       ),
     );
   }

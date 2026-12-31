@@ -1,14 +1,9 @@
-// Regression tests for the date-selector home screen:
-// - tapping the date label should open the sitting-day calendar picker (the
-//   same as the calendar icon), not jump straight into a debate transcript.
-// - long debate titles in the home-screen debate feed should remain readable
-//   on narrow (phone-width) screens: narrow cards always get 2 title lines
-//   instead of being capped at 1 by the card's height tier, and a Tooltip
-//   carrying the full title is always attached as a fallback for titles too
-//   long even for that.
+// Tests for the debates day screen: the date bar and calendar, time-ordered
+// rows and cards, chamber tabs, the recess note and the failed-load state.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:provider/provider.dart';
 
 import 'package:open_parliament/models/amendment.dart';
@@ -24,6 +19,7 @@ import 'package:open_parliament/models/recess_period.dart';
 import 'package:open_parliament/models/speech.dart';
 import 'package:open_parliament/services/parliamentary_data_service.dart';
 import 'package:open_parliament/services/theme_service.dart';
+import 'package:open_parliament/viewmodels/date_selector_viewmodel.dart';
 import 'package:open_parliament/views/date_selector_view.dart';
 import 'package:open_parliament/views/transcript_view.dart';
 import 'package:open_parliament/widgets/sitting_day_calendar.dart';
@@ -246,17 +242,17 @@ class _FakeParliamentaryDataService implements ParliamentaryDataService {
   void dispose() {}
 }
 
-// Matches the human-readable date label rendered by
-// `DateSelectorView._friendlyDate`, e.g. "Monday, 1 November 2024".
-final RegExp _friendlyDatePattern = RegExp(
-  r'^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), '
-  r'\d{1,2} '
-  r'(January|February|March|April|May|June|July|August|September|October|November|December) '
-  r'\d{4}$',
+// The date bar's label, e.g. "Thu 17 Dec" (with a year when not this one).
+final RegExp _dateLabelPattern = RegExp(
+  r'^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} '
+  r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)( \d{4})?$',
 );
 
-Future<void> _pumpDebateFeed(WidgetTester tester) async {
-  final fakeService = _FakeParliamentaryDataService();
+Future<void> _pumpDebateFeed(
+  WidgetTester tester, [
+  ParliamentaryDataService? service,
+]) async {
+  final fakeService = service ?? _FakeParliamentaryDataService();
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -280,7 +276,7 @@ void main() {
 
       final dateLabel = find.byWidgetPredicate(
         (widget) =>
-            widget is Text && _friendlyDatePattern.hasMatch(widget.data ?? ''),
+            widget is Text && _dateLabelPattern.hasMatch(widget.data ?? ''),
       );
       expect(dateLabel, findsOneWidget);
 
@@ -293,7 +289,7 @@ void main() {
   );
 
   testWidgets(
-    'long debate title is readable on a narrow phone screen',
+    'a long title is shown in full on a narrow phone, and tabs all fit',
     (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -302,52 +298,10 @@ void main() {
 
       await _pumpDebateFeed(tester);
 
-      // The card must be short (duration falls back to 0 with no speeches,
-      // clamping to the minimum card height) — exactly the case where the
-      // old height-only tiering capped the title at 1 line.
-      final titleFinder = find.text(_longTitle);
-      expect(titleFinder, findsOneWidget);
-
-      final titleText = tester.widget<Text>(titleFinder);
-      // Narrow cards always get 2 lines, not just 1, so far more of a long
-      // title is visible up front instead of being cut after a few words.
-      expect(titleText.maxLines, 2);
-
-      // Even 2 lines won't always be enough for very long bill/motion
-      // titles, so a Tooltip carrying the *full* title must always be
-      // attached — the full title is never a dead end behind an ellipsis.
-      final tooltipFinder = find.ancestor(
-        of: titleFinder,
-        matching: find.byType(Tooltip),
-      );
-      expect(tooltipFinder, findsOneWidget);
-      final tooltip = tester.widget<Tooltip>(tooltipFinder);
-      expect(tooltip.message, _longTitle);
-
-      // No overflow/render errors from the 2-line title at the minimum card
-      // height.
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'short debate card on a wide screen keeps the original 1-line title',
-    (tester) async {
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      tester.view.physicalSize = const Size(1200, 800);
-      tester.view.devicePixelRatio = 1.0;
-
-      await _pumpDebateFeed(tester);
-
-      final titleFinder = find.text(_longTitle);
-      expect(titleFinder, findsOneWidget);
-
-      final titleText = tester.widget<Text>(titleFinder);
-      // Wide/tablet layouts are unchanged: a short card still shows 1 line,
-      // relying on the Tooltip (still present) for the rest.
-      expect(titleText.maxLines, 1);
-
+      expect(tester.widget<Text>(find.text(_longTitle)).maxLines, isNull);
+      expect(tester.getRect(find.text('Committees')).right, lessThan(360));
+      // No papers that day, so no Papers tab.
+      expect(find.text('Papers'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -370,27 +324,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // "All" shows debates from every chamber in one flat list, so there
-      // are no per-venue group headers or sitting-time labels.
+      // Every chamber is in one list, with no per-venue group headers.
       expect(find.text('House of Commons'), findsNothing);
       expect(find.text('House of Lords'), findsNothing);
       expect(find.text('Sat from 11:30'), findsNothing);
       expect(find.text('Sat from 15:00'), findsNothing);
 
-      // The real debates still render as cards…
+      // The real debates still render…
       expect(find.text('Oral Answers to Questions'), findsOneWidget);
       expect(find.text('Social Security: Child Poverty'), findsOneWidget);
       // …while the preamble-only day-header roots contribute no card
       // content of their own.
       expect(find.text('Prayers'), findsNothing);
 
-      // Filtering to a single chamber still groups its debates under a
-      // venue header carrying its sitting start time, since a chamber filter
-      // can still span more than one venue (e.g. Commons + Westminster Hall).
+      // A chamber tab narrows the same time-ordered list.
       await tester.tap(find.text('Commons'));
       await tester.pumpAndSettle();
-      expect(find.text('House of Commons'), findsOneWidget);
-      expect(find.text('Sat from 11:30'), findsOneWidget);
+      expect(find.text('Oral Answers to Questions'), findsOneWidget);
+      expect(find.text('Social Security: Child Poverty'), findsNothing);
 
       expect(tester.takeException(), isNull);
     },
@@ -448,36 +399,164 @@ void main() {
   );
 
   testWidgets(
-    'debate card dynamically limits top speakers to prevent clipping',
+    'a long debate is a card with up to three faces',
     (tester) async {
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      tester.view.physicalSize = const Size(1200, 800);
-      tester.view.devicePixelRatio = 1.0;
+      await _pumpDebateFeed(tester, _FakeServiceWithSpeakers());
 
-      final fakeService = _FakeServiceWithSpeakers();
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider.value(value: ThemeService()),
-            Provider<ParliamentaryDataService>.value(value: fakeService),
-          ],
-          child: const MaterialApp(
-            home: DateSelectorView(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Verify that Yvette Cooper and Priti Patel are visible
+      expect(find.byType(Card), findsOneWidget);
       expect(find.text('Yvette Cooper'), findsOneWidget);
       expect(find.text('Priti Patel'), findsOneWidget);
-      // Charlie Maynard should be omitted because the remaining space only fits 2 speakers
-      expect(find.text('Charlie Maynard'), findsNothing);
-
+      expect(find.text('Charlie Maynard'), findsOneWidget);
+      expect(find.text('About 1 hour'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('PMQs names the Prime Minister and leaves out the chair', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+
+    await _pumpDebateFeed(tester, _FakeServiceWithPmqs());
+
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('Andy Burnham'), findsOneWidget);
+    expect(find.text('Prime Minister'), findsOneWidget);
+    expect(find.text('Kemi Badenoch'), findsOneWidget);
+    expect(find.text('Lindsay Hoyle'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Try again really retries a day that failed to load', (
+    tester,
+  ) async {
+    final service = _FlakyService();
+    await _pumpDebateFeed(tester, service);
+
+    expect(find.textContaining('Couldn’t load'), findsOneWidget);
+    expect(find.text('Check your connection.'), findsOneWidget);
+
+    service.online = true;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Couldn’t load'), findsNothing);
+    expect(find.text(_longTitle), findsOneWidget);
+  });
+
+  testWidgets('an earlier day shown in a recess says so', (tester) async {
+    final now = DateTime.now();
+    final service = _FakeRecessService(DateTime(now.year, now.month, now.day));
+    await _pumpDebateFeed(tester, service);
+
+    expect(
+      find.text('Parliament is in recess. This is the last sitting day.'),
+      findsOneWidget,
+    );
+  });
+
+  test('rows are in time order, untimed ones staying with their neighbour', () {
+    DebateFeedItem item(String id, int order, [String? time]) =>
+        DebateFeedItem(
+          title: id,
+          durationMinutes: 1,
+          debateId: id,
+          order: order,
+          startTimecode: time,
+        );
+
+    final ordered = DateSelectorViewModel.inTimeOrder([
+      item('late', 0, '15:00:00'),
+      item('untimed', 1),
+      item('early', 2, '09:30:00'),
+    ]);
+
+    expect([for (final i in ordered) i.debateId], ['early', 'late', 'untimed']);
+  });
+
+  test('lengths are written in words', () {
+    String label(int minutes) =>
+        DebateFeedItem(title: '', durationMinutes: minutes).lengthLabel;
+
+    expect(label(0), '');
+    expect(label(1), '1 minute');
+    expect(label(40), '40 minutes');
+    expect(label(65), 'about 1 hour');
+    expect(label(80), 'over 1 hour');
+    expect(label(230), 'nearly 4 hours');
+  });
+}
+
+class _FakeServiceWithPmqs extends _FakeParliamentaryDataService {
+  @override
+  Future<List<Debate>> getDebatesForDate(String date) async => const [
+        Debate(
+          id: 'debate-1',
+          title: "Prime Minister's Questions",
+          house: 'Commons',
+          orderIndex: 0,
+        ),
+      ];
+
+  @override
+  Future<List<Speech>> getSpeeches(String date) async {
+    Speech speech(int id, String name, String attributed, int words) => Speech(
+          id: 's$id',
+          debateId: 'debate-1',
+          debateTitle: "Prime Minister's Questions",
+          memberId: id,
+          memberName: name,
+          attributedTo: attributed,
+          speechText: 'Word ' * words,
+          orderIndex: id,
+        );
+    return [
+      speech(1, 'Lindsay Hoyle', 'Mr Speaker', 900),
+      speech(2, 'Kemi Badenoch', 'Mrs Kemi Badenoch', 600),
+      speech(3, 'Andy Burnham', 'The Prime Minister (Andy Burnham)', 500),
+    ];
+  }
+}
+
+class _FlakyService extends _FakeParliamentaryDataService {
+  bool online = false;
+
+  @override
+  Future<List<Debate>> getDebatesForDate(String date) async {
+    if (!online) throw ClientException('offline');
+    return super.getDebatesForDate(date);
+  }
+}
+
+/// Nothing today, which is in a recess; yesterday has a debate.
+class _FakeRecessService extends _FakeParliamentaryDataService {
+  final DateTime today;
+
+  _FakeRecessService(this.today);
+
+  DateTime get _yesterday =>
+      DateTime(today.year, today.month, today.day - 1);
+
+  @override
+  Future<List<Debate>> getDebatesForDate(String date) async =>
+      date == DateSelectorViewModel.formatDate(today)
+          ? const []
+          : super.getDebatesForDate(date);
+
+  @override
+  Future<DateTime?> getPreviousSittingDate(String date) async => _yesterday;
+
+  @override
+  Future<List<RecessPeriod>> getRecessPeriods(int year, int month) async => [
+        RecessPeriod(
+          description: 'Recess',
+          startDate: today,
+          endDate: today,
+        ),
+      ];
 }
 
 /// Serves a two-house day shaped like real Hansard data: each house opens

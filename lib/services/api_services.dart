@@ -455,15 +455,19 @@ class HansardApiService {
             final title =
                 _resolveOralQuestionsTitle(rawTitle, treeItem, rootSection);
 
-            debates.add(
-              Debate(
-                id: debateId,
-                title: title,
-                house: _resolveHouseLabel(currentHouse, section),
-                section: section,
-                orderIndex: orderIndex++,
-              ),
-            );
+            final departments =
+                _splitPrimeMinistersQuestions(rawTitle, treeItem, rootSection);
+            for (final (id, name) in departments ?? [(debateId, title)]) {
+              debates.add(
+                Debate(
+                  id: id,
+                  title: name,
+                  house: _resolveHouseLabel(currentHouse, section),
+                  section: section,
+                  orderIndex: orderIndex++,
+                ),
+              );
+            }
           }
         }
       }
@@ -492,7 +496,9 @@ class HansardApiService {
     );
   }
 
-  /// Fetches the raw debate tree for [debateId], or `null` on 404.
+  /// Fetches the raw debate tree for [debateId], or `null` when Hansard has
+  /// none: 404, or the 400 it gives for some listed entries (the petition
+  /// "Observations" root), which must not fail the whole day.
   ///
   /// Split from [parseDebateSpeeches] so a whole day's debates can be
   /// downloaded concurrently while still being parsed in document order —
@@ -505,7 +511,7 @@ class HansardApiService {
       headers: {'Accept': 'application/json'},
     );
 
-    if (response.statusCode == 404) return null;
+    if (response.statusCode == 404 || response.statusCode == 400) return null;
     if (response.statusCode != 200) {
       throw HansardApiException(
         'Failed to fetch debate $debateId: HTTP ${response.statusCode}',
@@ -852,6 +858,41 @@ class HansardApiService {
       return "Prime Minister's Questions";
     }
     return 'Departmental Questions: $departmentTitle';
+  }
+
+  /// On Wednesdays Hansard puts PMQs inside the same "Oral Answers to
+  /// Questions" root as the department answering before it. Returns each
+  /// department as its own `(id, title)` debate in that case, so PMQs can be
+  /// listed and opened by itself; otherwise null.
+  List<(String, String)>? _splitPrimeMinistersQuestions(
+    String rawTitle,
+    Map<String, dynamic> treeItem,
+    Map<String, dynamic> rootNode,
+  ) {
+    if (!_genericOralQuestionsTitles.contains(rawTitle.trim().toLowerCase())) {
+      return null;
+    }
+    final items = treeItem['SectionTreeItems'];
+    if (items is! List<dynamic>) return null;
+
+    final departments = <(String, String)>[];
+    var hasPrimeMinister = false;
+    for (final item in items.whereType<Map<String, dynamic>>()) {
+      if (item['ParentId'] != rootNode['Id']) continue;
+      final id = (item['ExternalId'] ?? item['externalId']) as String? ?? '';
+      final name = (item['Title'] as String?)?.trim() ?? '';
+      // Splitting must not lose a part of the root.
+      if (id.isEmpty || name.isEmpty) return null;
+      final isPrimeMinister = name.toLowerCase() == 'prime minister';
+      hasPrimeMinister = hasPrimeMinister || isPrimeMinister;
+      departments.add((
+        id,
+        isPrimeMinister
+            ? "Prime Minister's Questions"
+            : 'Departmental Questions: $name',
+      ));
+    }
+    return hasPrimeMinister && departments.length > 1 ? departments : null;
   }
 
   /// Returns the top-level debate nodes from a section tree.

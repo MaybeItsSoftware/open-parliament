@@ -277,10 +277,10 @@ void main() {
 
     // Verify segmented bill tab bar is shown in the app bar
     expect(find.text('Transcript'), findsOneWidget);
-    expect(find.text('Bill: Renters (Reform) Bill'), findsOneWidget);
+    expect(find.text('Bill'), findsOneWidget);
 
     // Tap on the Bill Details tab to switch view to Page 1
-    await tester.tap(find.text('Bill: Renters (Reform) Bill'));
+    await tester.tap(find.text('Bill'));
     await tester.pumpAndSettle();
 
     // Verify BillDetailPane content is rendered

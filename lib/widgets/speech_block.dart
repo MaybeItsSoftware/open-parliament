@@ -10,6 +10,7 @@ import 'speech_block/committee_roster_card.dart';
 import 'speech_block/division_result_card.dart';
 import 'speech_block/highlighted_text.dart';
 import 'speech_block/in_chair_banner.dart';
+import 'speech_block/order_row.dart';
 import 'speech_block/procedural_card.dart';
 import 'speech_block/speaker_contribution_card.dart';
 
@@ -32,6 +33,12 @@ class SpeechBlock extends StatelessWidget {
   /// Empty when not searching.
   final String searchQuery;
 
+  /// The speech was made in the Lords, which words its votes differently.
+  final bool lords;
+
+  /// Opens the voting list for a division, given its number that day.
+  final ValueChanged<int>? onSeeVotes;
+
   const SpeechBlock({
     super.key,
     required this.speech,
@@ -39,13 +46,19 @@ class SpeechBlock extends StatelessWidget {
     this.timeLabel,
     this.onMemberTap,
     this.searchQuery = '',
+    this.lords = false,
+    this.onSeeVotes,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (speech.isDivision) {
-      return DivisionResultCard(rawSpeechText: speech.speechText);
+      return DivisionResultCard(
+        rawSpeechText: speech.speechText,
+        lords: lords,
+        onSeeVotes: onSeeVotes,
+      );
     }
     if (speech.isPrayers) {
       return _buildPrayersBanner(theme);
@@ -61,6 +74,14 @@ class SpeechBlock extends StatelessWidget {
     }
     if (speech.isProceduralText) {
       return _buildProceduralRow(context, theme);
+    }
+    if (OrderRow.matches(speech, member)) {
+      return OrderRow(
+        speech: speech,
+        member: member,
+        onMemberTap: onMemberTap,
+        searchQuery: searchQuery,
+      );
     }
     return SpeakerContributionCard(
       speech: speech,
@@ -333,27 +354,21 @@ class SpeechBlock extends StatelessWidget {
           if (standingOrders.isNotEmpty) ...[
             const SizedBox(height: 4),
             Wrap(
-              spacing: 6,
+              spacing: 8,
               runSpacing: 4,
               children: [
                 for (final order in standingOrders)
-                  ActionChip(
-                    avatar: const Icon(Icons.gavel_outlined, size: 14),
-                    label: Text(
-                      order.shortCode,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                  Tooltip(
+                    message: order.title,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.gavel_outlined, size: 16),
+                      label: Text(order.shortCode),
+                      onPressed: () =>
+                          StandingOrderHelpers.showStandingOrderSheet(
+                        context,
+                        order,
                       ),
                     ),
-                    tooltip: order.title,
-                    onPressed: () =>
-                        StandingOrderHelpers.showStandingOrderSheet(
-                      context,
-                      order,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
               ],
             ),

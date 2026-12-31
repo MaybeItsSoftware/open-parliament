@@ -9,14 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_map_tile_caching/flutter_map_tile_caching.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import 'package:open_parliament/services/parliamentary_data_service.dart';
-import 'package:open_parliament/utils/map_tiles.dart';
 import 'package:open_parliament/views/constituency_map_view.dart';
 
 final GlobalKey _shotKey = GlobalKey();
@@ -116,12 +113,6 @@ void main() {
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('control map pan/zoom performance probe', (tester) async {
-    final rootDirectory = await getApplicationSupportDirectory();
-    await FMTCObjectBoxBackend().initialise(rootDirectory: rootDirectory.path);
-    await const FMTCStore(cartoLightCacheName).manage.create();
-    await const FMTCStore(cartoBaseCacheName).manage.create();
-    await const FMTCStore(cartoLabelsCacheName).manage.create();
-
     final service = ParliamentaryDataService();
 
     await tester.pumpWidget(

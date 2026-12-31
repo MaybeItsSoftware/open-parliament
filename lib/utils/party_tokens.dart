@@ -50,7 +50,9 @@ String? canonicalPartyToken(String value) {
     return 'independent';
   }
   if (norm == 'speaker') return 'speaker';
-  if (norm == 'reform' || norm == 'reformuk' || norm == 'ref') return 'reform';
+  if (norm == 'reform' || norm == 'reformuk' || norm == 'ruk' || norm == 'ref') {
+    return 'reform';
+  }
   if (norm == 'restorebritain' || norm == 'restorebritainparty' || norm == 'rb') {
     return 'restorebritain';
   }

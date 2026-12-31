@@ -451,7 +451,7 @@ void main() {
     // The banner names the recess and its full range.
     expect(find.text('November recess'), findsOneWidget);
     expect(
-      find.text('11–15 Nov 2024 · Parliament was not sitting'),
+      find.text('Parliament was not sitting, 11–15 Nov 2024'),
       findsOneWidget,
     );
 
@@ -468,7 +468,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('November recess'), findsOneWidget);
     expect(
-      find.text('11–15 Nov 2024 · Parliament was not sitting'),
+      find.text('Parliament was not sitting, 11–15 Nov 2024'),
       findsOneWidget,
     );
     expect(
@@ -479,6 +479,49 @@ void main() {
       0,
     );
     expect(tester.widget<Text>(find.text('12')).style?.color, idleColor);
+  });
+
+  testWidgets('the selected day is green and "Latest sitting" returns the '
+      'newest sitting day', (tester) async {
+    final vm = _StubViewModel({DateTime(2024, 11, 4), DateTime(2024, 11, 27)});
+    DateTime? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                result = await showModalBottomSheet<DateTime>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => SittingDayCalendar(
+                    viewModel: vm,
+                    initialMonth: DateTime(2024, 11),
+                    selectedDay: DateTime(2024, 11, 4),
+                    lastDay: DateTime(2024, 11, 29),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final scheme = Theme.of(
+      tester.element(find.byType(SittingDayCalendar)),
+    ).colorScheme;
+    expect(tester.widget<Text>(find.text('4')).style?.color, scheme.onPrimary);
+    expect(find.bySemanticsLabel('Previous month'), findsOneWidget);
+    expect(find.bySemanticsLabel('Next month'), findsOneWidget);
+
+    await tester.tap(find.text('Latest sitting'));
+    await tester.pumpAndSettle();
+
+    expect(result, DateTime(2024, 11, 27));
   });
 
   test('formatRecessRange formats within-month, within-year and cross-year',

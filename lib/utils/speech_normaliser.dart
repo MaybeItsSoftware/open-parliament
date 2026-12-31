@@ -42,13 +42,22 @@ NormalisedTranscript normaliseSpeeches({
   String? lastProceduralNormalized;
   final redundantDatePhrases = _redundantDatePhrases(date);
 
+  // Position of the last printed time row, so a stale stamp on the speech right
+  // after it can't overwrite it.
+  int? printedIndex;
+  int printedSeconds = 0;
+
   int i = 0;
   while (i < raw.length) {
     final speech = raw[i];
     if (speech.isTimestamp) {
-      final seconds =
-          parseTimecodeToSeconds(speech.timecode ?? speech.speechText);
+      // The printed time is the record; the row's own Timecode is sometimes
+      // left over from the previous item.
+      final seconds = parseTimecodeToSeconds(speech.speechText) ??
+          parseTimecodeToSeconds(speech.timecode ?? '');
       if (seconds != null) {
+        printedIndex = displayIndex;
+        printedSeconds = seconds;
         if (anchors.isNotEmpty && anchors.last.index == displayIndex) {
           anchors[anchors.length - 1] = TimeAnchor(
             index: displayIndex.toDouble(),
@@ -117,10 +126,13 @@ NormalisedTranscript normaliseSpeeches({
       lastProceduralNormalized = null;
     }
 
-    final ownSeconds = speech.timecode == null
+    // Procedural lines ("[X in the Chair]") often carry the time of whatever
+    // came before them, so only spoken contributions anchor the timeline.
+    final ownSeconds = speech.timecode == null || speech.isProceduralText
         ? null
         : parseTimecodeToSeconds(speech.timecode!);
-    if (ownSeconds != null) {
+    if (ownSeconds != null &&
+        !(printedIndex == displayIndex && ownSeconds < printedSeconds)) {
       anchors.add(
         TimeAnchor(
           index: displayIndex.toDouble(),

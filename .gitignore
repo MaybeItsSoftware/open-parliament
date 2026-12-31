@@ -58,3 +58,6 @@ secrets/
 node_modules/
 
 .env
+
+# Portrait cutouts: kept out of the public repo (licence), shipped encrypted
+assets/cutouts/**/*.webp

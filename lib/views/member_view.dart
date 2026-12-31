@@ -1,26 +1,28 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:provider/provider.dart';
 
 import '../models/member.dart';
 import '../services/parliamentary_data_service.dart';
-import '../utils/map_tiles.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../viewmodels/member_viewmodel.dart';
 import '../widgets/amendment_sheet.dart';
-import '../widgets/contribution_tile.dart';
+import '../widgets/common/party_cutout.dart';
+import '../widgets/common/plain_row.dart';
+import '../widgets/common/section_heading.dart';
+import '../widgets/constituency_shape.dart';
+import '../widgets/contribution_tile.dart' show formatContributionDate;
 import 'bill_view.dart';
 import 'constituency_view.dart';
+import 'member_money_view.dart';
 import 'member_speeches_view.dart';
 import 'party_view.dart';
 
 /// Profile page for a single parliamentary member.
 ///
-/// Shows portrait, party, constituency, constituency map (Commons MPs),
-/// posts held, recent speeches (→ the full list) and the voting record.
+/// Shows the portrait over the constituency's shape (Commons MPs), posts held,
+/// recent speeches by debate, the register of interests and the voting record.
 class MemberView extends StatefulWidget {
   final Member member;
 
@@ -38,8 +40,10 @@ class _MemberViewState extends State<MemberView> {
   // Bill groups the user has collapsed in the voting record.
   final Set<String> _collapsedVoteGroups = {};
 
-  // The app bar title fades in once the flexible space has mostly collapsed.
-  static const double _collapseThreshold = 160;
+  bool _showEarlierPosts = false;
+
+  // The app bar title appears once the header's name has scrolled away.
+  static const double _collapseThreshold = 280;
 
   // Distance from the bottom at which the next page of votes is requested.
   static const double _loadMoreThreshold = 600;
@@ -86,13 +90,15 @@ class _MemberViewState extends State<MemberView> {
                 ? vm.member.partyAbbreviation
                 : vm.member.party,
           );
-          final fgColor = party_util.foregroundForParty(pColor);
 
           return Scaffold(
             body: CustomScrollView(
               controller: _scrollController,
               slivers: [
-                _buildAppBar(vm, pColor, fgColor),
+                SliverAppBar(
+                  pinned: true,
+                  title: _titleVisible ? Text(vm.member.name) : null,
+                ),
                 if (vm.isLoading)
                   const SliverFillRemaining(
                     child: Center(child: CircularProgressIndicator()),
@@ -101,46 +107,27 @@ class _MemberViewState extends State<MemberView> {
                   SliverFillRemaining(child: _buildError(vm))
                 else ...[
                   SliverToBoxAdapter(
-                    child: _buildInfoSection(context, vm, pColor),
+                    child: _buildHeader(context, vm, pColor),
                   ),
-                  if (vm.constituencyBoundaries.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _buildConstituencyMap(
-                        context,
-                        vm,
-                        pColor,
-                      ),
-                    ),
+                  SliverToBoxAdapter(child: _buildActions(context, vm)),
                   if (vm.governmentPosts.isNotEmpty ||
                       vm.oppositionPosts.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _buildPostsSection(context, vm, pColor),
-                    ),
+                    SliverToBoxAdapter(child: _buildPostsSection(context, vm)),
                   if (vm.contributions.isNotEmpty) ...[
-                    SliverToBoxAdapter(
-                      child: _sectionHeader(context, 'Recent Speeches'),
+                    const SliverToBoxAdapter(
+                      child: SectionHeading('Recent speeches'),
                     ),
-                    SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, i) => ContributionTile(
-                          contribution: vm.contributions[i],
-                          accentColor: pColor,
-                          onTap: () =>
-                              openContribution(context, vm.contributions[i]),
-                        ),
-                        childCount: vm.contributions.length,
-                      ),
-                    ),
-                    if (vm.contributionsTotal > vm.contributions.length)
+                    SliverToBoxAdapter(child: _buildSpeeches(context, vm)),
+                    if (vm.contributionsTotal > 1)
                       SliverToBoxAdapter(
                         child: _buildAllSpeechesRow(context, vm),
                       ),
                   ],
                   if (vm.votes.isNotEmpty) ...[
-                    SliverToBoxAdapter(
-                      child: _sectionHeader(context, 'Voting Record'),
+                    const SliverToBoxAdapter(
+                      child: SectionHeading('Voting record'),
                     ),
-                    _buildVotingList(context, vm, pColor),
+                    _buildVotingList(context, vm),
                     if (vm.isLoadingMoreVotes)
                       const SliverToBoxAdapter(
                         child: Padding(
@@ -187,434 +174,211 @@ class _MemberViewState extends State<MemberView> {
     );
   }
 
-  // ─── App bar ──────────────────────────────────────────────────────────────
+  // ─── Header ───────────────────────────────────────────────────────────────
 
-  SliverAppBar _buildAppBar(MemberViewModel vm, Color pColor, Color fgColor) {
-    return SliverAppBar(
-      expandedHeight: 220,
-      pinned: true,
-      backgroundColor: pColor,
-      iconTheme: IconThemeData(color: fgColor),
-      flexibleSpace: FlexibleSpaceBar(
-        collapseMode: CollapseMode.pin,
-        background: _buildHeaderBackground(vm, pColor, fgColor),
-      ),
-      // Title fades in once the flexible space has collapsed.
-      title: AnimatedOpacity(
-        opacity: _titleVisible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 150),
-        child: Text(
-          vm.member.name,
-          style: TextStyle(
-            color: fgColor,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeaderBackground(
-    MemberViewModel vm,
-    Color pColor,
-    Color fgColor,
-  ) {
-    final url = vm.member.thumbnailUrl;
-    return Container(
-      color: pColor,
-      child: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 96,
-              height: 96,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: fgColor.withValues(alpha: 0.4),
-                  width: 3,
-                ),
-              ),
-              child: ClipOval(
-                child: url != null && url.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: url,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) =>
-                            _initialsCircle(vm.member.name, pColor, fgColor),
-                        errorWidget: (_, __, ___) =>
-                            _initialsCircle(vm.member.name, pColor, fgColor),
-                      )
-                    : _initialsCircle(vm.member.name, pColor, fgColor),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                vm.member.name,
-                style: TextStyle(
-                  color: fgColor,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (vm.member.party.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              InkWell(
-                onTap: () => _openPartyPage(context, vm.member.party),
-                child: Text(
-                  vm.member.party,
-                  style: TextStyle(
-                    color: fgColor.withValues(alpha: 0.85),
-                    fontSize: 13,
-                    decoration: TextDecoration.underline,
-                    decorationColor: fgColor.withValues(alpha: 0.5),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _initialsCircle(String name, Color bg, Color fg) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    final initials = parts.length >= 2
-        ? '${parts.first[0]}${parts.last[0]}'.toUpperCase()
-        : name.isNotEmpty
-            ? name[0].toUpperCase()
-            : '?';
-    return Container(
-      color: bg.withValues(alpha: 0.3),
-      child: Center(
-        child: Text(
-          initials,
-          style: TextStyle(
-            color: fg,
-            fontSize: 32,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ─── Info section ─────────────────────────────────────────────────────────
-
-  Widget _buildInfoSection(
+  Widget _buildHeader(
     BuildContext context,
     MemberViewModel vm,
     Color pColor,
   ) {
-    final theme = Theme.of(context);
-    final subtitleStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
+    final member = vm.member;
+    final since = vm.membershipStartDate?.year;
+    final seat = vm.constituency;
+    final role = vm.isLord
+        ? 'member of the House of Lords'
+        : seat != null && seat.isNotEmpty
+            ? 'MP for $seat'
+            : 'MP';
+    var line = [member.party, role].where((s) => s.isNotEmpty).join(' ');
+    if (since != null) line = '$line since $since';
 
-    final locationText = !vm.isLord && vm.constituency?.isNotEmpty == true
-        ? 'MP for ${vm.constituency}'
-        : vm.isLord
-            ? 'Member of the House of Lords'
-            : null;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (vm.member.party.isNotEmpty) ...[
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: pColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: pColor.withValues(alpha: 0.35),
-                  width: 1,
-                ),
-              ),
-              child: InkWell(
-                onTap: () => _openPartyPage(context, vm.member.party),
-                child: Text(
-                  vm.member.party,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: pColor,
-                    fontWeight: FontWeight.w600,
+    return Column(
+      children: [
+        SizedBox(
+          height: 260,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (vm.constituencyBoundaries.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
+                  child: ConstituencyShape(
+                    boundaries: vm.constituencyBoundaries,
+                    colour: pColor,
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: PartyCutout(
+                  memberId: member.id,
+                  colour: pColor,
+                  imageUrl: member.thumbnailUrl,
+                  name: member.name,
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (locationText != null) ...[
-            // Commons MPs link through to the constituency's detail page; Lords
-            // have no constituency, so their line stays static.
-            if (!vm.isLord && vm.constituency?.isNotEmpty == true)
-              InkWell(
-                onTap: () => _openConstituency(context, vm),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.location_on_outlined,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        locationText,
-                        style: subtitleStyle?.copyWith(
-                          decoration: TextDecoration.underline,
-                          decorationColor: theme.colorScheme.onSurfaceVariant
-                              .withValues(alpha: 0.5),
+            ],
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          // The name opens the party page.
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Material(
+              color: const Color(0xFF171D19),
+              child: InkWell(
+                onTap: member.party.isEmpty
+                    ? null
+                    : () => _openPartyPage(context, member.party),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 18, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        member.name,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
                         ),
                       ),
-                    ),
-                    Icon(Icons.chevron_right,
-                        size: 16, color: theme.colorScheme.onSurfaceVariant),
-                  ],
-                ),
-              )
-            else
-              Row(
-                children: [
-                  Icon(
-                    Icons.location_on_outlined,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+                      Text(
+                        line,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(locationText, style: subtitleStyle)),
-                ],
+                ),
               ),
-            const SizedBox(height: 8),
-          ],
-          if (vm.membershipStartDate != null)
-            Row(
-              children: [
-                Icon(
-                  Icons.calendar_today_outlined,
-                  size: 16,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Member since ${vm.membershipStartDate!.year}',
-                  style: subtitleStyle,
-                ),
-              ],
             ),
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 
-  // ─── Constituency map ─────────────────────────────────────────────────────
-
-  Widget _buildConstituencyMap(
-    BuildContext context,
-    MemberViewModel vm,
-    Color pColor,
-  ) {
-    final boundaries = vm.constituencyBoundaries;
-    final points = [for (final b in boundaries) ...b.outer];
-    if (points.isEmpty) return const SizedBox.shrink();
+  /// The constituency and register buttons, both for Commons MPs only.
+  Widget _buildActions(BuildContext context, MemberViewModel vm) {
+    final seat = vm.constituency;
+    if (vm.house != 1) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          height: 180,
-          child: Stack(
-            children: [
-              FlutterMap(
-                options: MapOptions(
-                  initialCameraFit: CameraFit.bounds(
-                    bounds: LatLngBounds.fromPoints(points),
-                    padding: const EdgeInsets.all(24),
-                  ),
-                  interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.none,
-                  ),
-                ),
-                children: [
-                  buildCartoLightTileLayer(context),
-                  PolygonLayer(
-                    simplificationTolerance: 0.5,
-                    polygons: [
-                      for (final b in boundaries)
-                        Polygon(
-                          points: b.outer,
-                          holePointsList: b.holes.isNotEmpty ? b.holes : null,
-                          color: pColor.withValues(alpha: 0.35),
-                          borderColor: pColor,
-                          borderStrokeWidth: 1.5,
-                          disableHolesBorder: true,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              // The map itself takes no gestures; tapping it opens the seat.
-              Positioned.fill(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    onTap: () => _openConstituency(context, vm),
-                  ),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (seat != null && seat.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => _openConstituency(context, vm),
+              icon: const Icon(Icons.location_on_outlined),
+              label: Text('$seat constituency', textAlign: TextAlign.center),
+            ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MemberMoneyView(
+                  member: vm.member,
+                  constituency: seat,
                 ),
               ),
-            ],
+            ),
+            icon: const Icon(Icons.payments_outlined),
+            label: const Text(
+              'Earnings and gifts',
+              textAlign: TextAlign.center,
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
   // ─── Posts section ────────────────────────────────────────────────────────
 
-  Widget _buildPostsSection(
-    BuildContext context,
-    MemberViewModel vm,
-    Color pColor,
-  ) {
-    final theme = Theme.of(context);
-    final allPosts = [
-      ...vm.governmentPosts.map((p) => (post: p, isGov: true)),
-      ...vm.oppositionPosts.map((p) => (post: p, isGov: false)),
-    ]..sort((a, b) {
-        final aDate = a.post.startDate;
-        final bDate = b.post.startDate;
+  /// Current posts, with earlier ones behind a button.
+  Widget _buildPostsSection(BuildContext context, MemberViewModel vm) {
+    final posts = [...vm.governmentPosts, ...vm.oppositionPosts]
+      ..sort((a, b) {
+        final aDate = a.startDate;
+        final bDate = b.startDate;
         if (aDate == null && bDate == null) return 0;
         if (aDate == null) return 1;
         if (bDate == null) return -1;
         return bDate.compareTo(aDate); // newest first
       });
+    final current = posts.where((p) => p.isCurrent).toList();
+    final earlier = posts.where((p) => !p.isCurrent).toList();
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Posts Held',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 10),
-          ...allPosts.map((entry) {
-            final post = entry.post;
-            final start = post.startDate?.year.toString();
-            final end = post.isCurrent
-                ? 'present'
-                : post.endDate?.year.toString();
-            final dateRange = (start != null && end != null)
-                ? '$start – $end'
-                : start ?? '';
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.only(top: 5, right: 10),
-                    decoration: BoxDecoration(
-                      color: post.isCurrent
-                          ? pColor
-                          : theme.colorScheme.outlineVariant,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          post.name,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: post.isCurrent
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                          ),
-                        ),
-                        if (dateRange.isNotEmpty)
-                          Text(
-                            dateRange,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeading('Posts'),
+        for (final post in [...current, if (_showEarlierPosts) ...earlier])
+          PlainRow(title: post.name, detail: _postYears(post)),
+        if (!_showEarlierPosts && earlier.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: OutlinedButton(
+              onPressed: () => setState(() => _showEarlierPosts = true),
+              child: Text(
+                'Show ${earlier.length} earlier '
+                'post${earlier.length == 1 ? '' : 's'}',
               ),
-            );
-          }),
-        ],
-      ),
+            ),
+          ),
+      ],
     );
   }
 
-  // ─── Contributions ────────────────────────────────────────────────────────
+  static String? _postYears(BiographyPost post) {
+    final start = post.startDate?.year;
+    final end = post.isCurrent ? 'now' : post.endDate?.year.toString();
+    if (start == null) return null;
+    return '$start to $end';
+  }
 
-  Widget _sectionHeader(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-      child: Text(
-        title,
-        style: Theme.of(context)
-            .textTheme
-            .titleMedium
-            ?.copyWith(fontWeight: FontWeight.bold),
-      ),
+  // ─── Speeches ─────────────────────────────────────────────────────────────
+
+  Widget _buildSpeeches(BuildContext context, MemberViewModel vm) {
+    return Column(
+      children: [
+        for (final debate in vm.recentDebates)
+          PlainRow(
+            title: debate.title,
+            detail: debate.speeches.length == 1
+                ? formatContributionDate(debate.date)
+                : '${formatContributionDate(debate.date)}, '
+                    '${debate.speeches.length} speeches',
+            trailing: const Icon(Icons.chevron_right),
+            // The oldest of them, so reading carries on from there.
+            onTap: () => openContribution(context, debate.speeches.last),
+          ),
+      ],
     );
   }
 
   Widget _buildAllSpeechesRow(BuildContext context, MemberViewModel vm) {
-    final theme = Theme.of(context);
     final total = vm.contributionsTotal.toString().replaceAllMapped(
           RegExp(r'\B(?=(\d{3})+(?!\d))'),
           (_) => ',',
         );
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => MemberSpeechesView(member: vm.member),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 12, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'All speeches ($total)',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MemberSpeechesView(member: vm.member),
             ),
-            Icon(Icons.chevron_right, color: theme.colorScheme.primary),
-          ],
+          ),
+          child: Text('All speeches ($total)'),
         ),
       ),
     );
@@ -624,11 +388,7 @@ class _MemberViewState extends State<MemberView> {
 
   /// Flattens the grouped voting record into a single sliver of header and
   /// vote rows, honouring which bill groups the user has collapsed.
-  Widget _buildVotingList(
-    BuildContext context,
-    MemberViewModel vm,
-    Color pColor,
-  ) {
+  Widget _buildVotingList(BuildContext context, MemberViewModel vm) {
     final rows = <_VoteRow>[];
     for (final group in vm.voteGroups) {
       rows.add(_VoteHeaderRow(group));
@@ -723,9 +483,13 @@ class _MemberViewState extends State<MemberView> {
     final theme = Theme.of(context);
     // Aye = green, No = red; tellers supervise a lobby rather than casting a
     // counted vote, and "absent" covers divisions the member did not attend.
+    final dark = theme.brightness == Brightness.dark;
     final (label, color) = switch (vote.position) {
-      VotePosition.aye => ('Aye', const Color(0xFF006548)),
-      VotePosition.no => ('No', const Color(0xFFB50938)),
+      VotePosition.aye => ('Aye', theme.colorScheme.primary),
+      VotePosition.no => (
+        'No',
+        dark ? const Color(0xFFFFB3B6) : const Color(0xFFB50938),
+      ),
       VotePosition.teller => ('Teller', theme.colorScheme.onSurfaceVariant),
       VotePosition.absent => ('Absent', theme.colorScheme.onSurfaceVariant),
     };
@@ -736,10 +500,10 @@ class _MemberViewState extends State<MemberView> {
     final detail =
         colon >= 0 ? vote.title.substring(colon + 1).trim() : null;
     final result = (vote.ayeCount != null && vote.noCount != null)
-        ? 'Ayes ${vote.ayeCount} · Noes ${vote.noCount}'
+        ? 'Ayes ${vote.ayeCount}, Noes ${vote.noCount}'
         : null;
     final meta = result != null
-        ? '${_formatDate(vote.date)} · $result'
+        ? '${_formatDate(vote.date)}. $result'
         : _formatDate(vote.date);
 
     final tappable = vm.canShowAmendment(vote);
@@ -748,19 +512,11 @@ class _MemberViewState extends State<MemberView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 56,
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            margin: const EdgeInsets.only(top: 1),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: color.withValues(alpha: 0.4)),
-            ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 52),
             child: Text(
               label,
-              style: theme.textTheme.labelSmall?.copyWith(
+              style: theme.textTheme.labelLarge?.copyWith(
                 color: color,
                 fontWeight: FontWeight.w700,
               ),
@@ -826,7 +582,7 @@ class _MemberViewState extends State<MemberView> {
     unawaited(showAmendmentSheet(
       context,
       title: vote.title,
-      subtitle: '$meta · $position',
+      subtitle: '$meta. $position',
       future: vm.amendmentFor(vote),
       onOpenBill: (billId) => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -856,9 +612,9 @@ class _MemberViewState extends State<MemberView> {
             const SizedBox(height: 12),
             const Text('Could not load member details.'),
             const SizedBox(height: 12),
-            ElevatedButton(
+            FilledButton(
               onPressed: () => unawaited(vm.load()),
-              child: const Text('Retry'),
+              child: const Text('Try again'),
             ),
           ],
         ),

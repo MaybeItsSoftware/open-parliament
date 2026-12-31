@@ -77,6 +77,35 @@ class BiographyPost {
   });
 }
 
+/// A member's speeches in one debate on one day.
+class DebateSpeeches {
+  /// Newest first, as Hansard returns them.
+  final List<MemberContribution> speeches;
+
+  const DebateSpeeches(this.speeches);
+
+  String get title => speeches.first.debateTitle;
+  DateTime get date => speeches.first.sittingDate;
+}
+
+/// Groups [contributions] by debate, keeping their order. When [truncated],
+/// the last group may be missing speeches, so it is left out (unless it is the
+/// only one).
+List<DebateSpeeches> groupByDebate(
+  List<MemberContribution> contributions, {
+  bool truncated = false,
+}) {
+  final groups = <String, List<MemberContribution>>{};
+  for (final c in contributions) {
+    final debate =
+        c.debateSectionId.isNotEmpty ? c.debateSectionId : c.debateTitle;
+    groups.putIfAbsent('$debate ${c.sittingDate}', () => []).add(c);
+  }
+  final out = [for (final g in groups.values) DebateSpeeches(g)];
+  if (truncated && out.length > 1) out.removeLast();
+  return out;
+}
+
 /// Loads member profile detail, biography posts, and recent contributions.
 class MemberViewModel extends ChangeNotifier {
   final Member member;
@@ -114,15 +143,23 @@ class MemberViewModel extends ChangeNotifier {
   /// The Commons seat's outline for the profile map; empty for peers or when
   /// the boundary couldn't be fetched.
   List<BoundaryPolygon> get constituencyBoundaries => _constituencyBoundaries;
-  /// The few most recent speeches shown on the profile; the full, paged list
-  /// lives on its own screen (`MemberSpeechesView`).
+  /// The latest speeches, grouped on the profile by [recentDebates]; the full,
+  /// paged list lives on its own screen (`MemberSpeechesView`).
   List<MemberContribution> get contributions => _contributions;
 
   /// How many spoken contributions Hansard holds for this member.
   int get contributionsTotal => _contributionsTotal;
 
-  /// Speeches previewed on the profile before "All speeches".
-  static const int contributionsPreviewCount = 5;
+  /// Speeches fetched for the profile, enough to count each debate's.
+  static const int contributionsPreviewCount = 40;
+
+  /// Debates shown on the profile before "All speeches".
+  static const int debatesPreviewCount = 5;
+
+  List<DebateSpeeches> get recentDebates => groupByDebate(
+    _contributions,
+    truncated: _contributionsTotal > contributionsPreviewCount,
+  ).take(debatesPreviewCount).toList();
   List<BiographyPost> get governmentPosts => _governmentPosts;
   List<BiographyPost> get oppositionPosts => _oppositionPosts;
   List<MemberVote> get votes => List.unmodifiable(_votes);

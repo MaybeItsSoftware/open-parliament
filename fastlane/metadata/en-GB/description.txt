@@ -28,6 +28,7 @@ SOURCES OF INFORMATION
 • Candidates and councillors: https://candidates.democracyclub.org.uk
 • Boundaries: https://services1.arcgis.com
 • Place search: https://nominatim.openstreetmap.org
+• Maps: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors (https://www.openstreetmap.org/copyright)
 
 DISCLAIMER
 Open Parliament is not affiliated with, endorsed by or operated by the UK Parliament, the House of Commons, the House of Lords or any UK government body. For official information, visit https://www.parliament.uk

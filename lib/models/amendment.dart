@@ -49,6 +49,11 @@ class Amendment {
   final List<String> sponsors;
   final List<AmendmentLine> lines;
 
+  /// The lead sponsor, for their portrait and party.
+  final int? leadMemberId;
+  final String? leadParty;
+  final String? leadPhotoUrl;
+
   const Amendment({
     required this.amendmentId,
     required this.number,
@@ -62,6 +67,9 @@ class Amendment {
     this.line,
     this.sponsors = const [],
     this.lines = const [],
+    this.leadMemberId,
+    this.leadParty,
+    this.leadPhotoUrl,
   });
 
   /// Parses either a list item (which only carries `summaryText`) or the
@@ -104,6 +112,9 @@ class Amendment {
           if ((s['name'] as String?)?.isNotEmpty ?? false) s['name'] as String,
       ],
       lines: lines,
+      leadMemberId: (sponsors.firstOrNull?['memberId'] as num?)?.toInt(),
+      leadParty: sponsors.firstOrNull?['party'] as String?,
+      leadPhotoUrl: sponsors.firstOrNull?['memberPhoto'] as String?,
     );
   }
 

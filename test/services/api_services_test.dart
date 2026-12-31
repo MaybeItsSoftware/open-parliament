@@ -493,6 +493,47 @@ void main() {
       expect(debates[0].title, 'Oral Answers to Questions');
     });
 
+    test('fetchSittingDebates lists PMQs separately from the department '
+        'answering before it', () async {
+      final stub = _StubHttpClient([
+        _jsonResponse(['Debate']),
+        _jsonResponse([
+          {
+            'Title': 'Commons Chamber',
+            'SectionTreeItems': [
+              {'Id': 1, 'ParentId': null, 'Title': 'Commons Chamber'},
+              {
+                'Id': 2,
+                'ParentId': 1,
+                'ExternalId': 'oaq',
+                'Title': 'Oral Answers to Questions',
+              },
+              {'Id': 3, 'ParentId': 2, 'Title': 'Wales', 'ExternalId': 'wales'},
+              {
+                'Id': 4,
+                'ParentId': 2,
+                'Title': 'Prime Minister',
+                'ExternalId': 'pm',
+              },
+            ],
+          },
+        ]),
+        _jsonResponse([]),
+      ]);
+
+      final service = HansardApiService(client: stub);
+      final debates = await service.fetchSittingDebates('2026-07-15');
+
+      expect(
+        [for (final d in debates) (d.id, d.title)],
+        [
+          ('wales', 'Departmental Questions: Wales'),
+          ('pm', "Prime Minister's Questions"),
+        ],
+      );
+      expect(debates[1].orderIndex, greaterThan(debates[0].orderIndex));
+    });
+
     test('fetchSittingDebates returns empty list on 404', () async {
       final stub = _StubHttpClient([http.Response('', 404)]);
       final service = HansardApiService(client: stub);

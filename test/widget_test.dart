@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:open_parliament/models/amendment.dart';
 import 'package:open_parliament/models/boundary.dart';
@@ -279,6 +280,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Standing Orders'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Acts of Parliament'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Saved')).dy,
+      lessThan(tester.getTopLeft(find.text('Chamber seating')).dy),
+    );
     // More is a sheet, not a tab: the selection doesn't move.
     expect(selected(), 0);
     Navigator.of(tester.element(find.text('Settings'))).pop();
@@ -291,6 +297,37 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(selected(), 0);
+  });
+
+  testWidgets('home shell: Search opens the keyboard each time it is chosen',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: ThemeService()),
+          Provider<ParliamentaryDataService>.value(
+            value: _FakeParliamentaryDataService(),
+          ),
+        ],
+        child: const MaterialApp(home: HomeShell()),
+      ),
+    );
+    await tester.pump();
+    Finder tab(String label) => find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(label),
+        );
+
+    for (var visit = 0; visit < 2; visit++) {
+      await tester.tap(tab('Search'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(tab('Debates'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+    }
   });
 
   testWidgets('Landing page renders redesigned main view', (tester) async {
