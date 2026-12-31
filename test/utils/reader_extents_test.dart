@@ -18,4 +18,12 @@ void main() {
     extents.measure(2, 50);
     expect(extents.starts, [0, 200, 400, 450]);
   });
+
+  test('turns row positions into fractions of the height and back', () {
+    const starts = <double>[0, 100, 400, 500];
+    expect(fractionOfRow(starts, 1.5), 0.5);
+    expect(rowAtFraction(starts, 0.5), 1.5);
+    expect(fractionOfRow(starts, 3), 1);
+    expect(rowAtFraction(starts, 1), 3);
+  });
 }

@@ -57,3 +57,32 @@ class ReaderExtents {
     return (lo, math.max(0, offset - at[lo]));
   }
 }
+
+/// A place in the list as a row position (3.5 is half way down row 3) turned
+/// into a fraction of the whole height, given [starts] as laid out above.
+double fractionOfRow(List<double> starts, double position) {
+  final rows = starts.length - 1;
+  if (rows <= 0 || starts.last <= 0) return 0;
+  final at = position.clamp(0.0, rows.toDouble());
+  final row = math.min(at.floor(), rows - 1);
+  return (starts[row] + (at - row) * (starts[row + 1] - starts[row])) /
+      starts.last;
+}
+
+/// The opposite of [fractionOfRow].
+double rowAtFraction(List<double> starts, double fraction) {
+  final rows = starts.length - 1;
+  if (rows <= 0 || starts.last <= 0) return 0;
+  final offset = fraction.clamp(0.0, 1.0) * starts.last;
+  var lo = 0, hi = rows - 1;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) ~/ 2;
+    if (starts[mid] <= offset) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  final height = starts[lo + 1] - starts[lo];
+  return lo + (height <= 0 ? 0 : ((offset - starts[lo]) / height).clamp(0, 1));
+}

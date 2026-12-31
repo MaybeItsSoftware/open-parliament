@@ -21,6 +21,7 @@ import '../utils/questions.dart';
 import '../utils/quote_image.dart';
 import '../utils/reader_extents.dart';
 import '../utils/reader_highlights.dart';
+import '../utils/reader_sections.dart';
 import '../utils/speaker_identity.dart';
 import '../utils/speech_share.dart';
 import '../utils/speech_turn.dart';
@@ -93,9 +94,12 @@ class _TranscriptViewState extends State<TranscriptView>
   final ItemPositionsListener _positionsListener =
       ItemPositionsListener.create();
 
-  // The scrollbar: what is on screen, and how tall each row of the list is.
+  // The scrollbar: what is on screen, whether it is moving, and how tall each
+  // row of the list is.
   final ValueNotifier<ScrubView> _scrubView =
-      ValueNotifier((top: 0, extent: 1));
+      ValueNotifier((top: 0, bottom: 0));
+  final ValueNotifier<bool> _scrolling = ValueNotifier(false);
+  Timer? _scrollingTimer;
   ReaderExtents _extents = ReaderExtents(const []);
   Object? _extentsFor;
   double _viewportHeight = 0;
@@ -165,6 +169,8 @@ class _TranscriptViewState extends State<TranscriptView>
     _focusTimer?.cancel();
     _trayController.dispose();
     _scrubView.dispose();
+    _scrollingTimer?.cancel();
+    _scrolling.dispose();
     _pageController.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -195,44 +201,51 @@ class _TranscriptViewState extends State<TranscriptView>
     _measureRows(positions, topItem);
   }
 
-  /// Records the heights of the rows now built, and where the screen is.
+  /// Records the heights of the rows now built, and which are on screen.
   void _measureRows(Iterable<ItemPosition> positions, ItemPosition top) {
     final viewport = _viewportHeight;
     if (viewport <= 0 || top.index >= _extents.length) return;
+    var last = top;
     for (final p in positions) {
       _extents.measure(
         p.index,
         (p.itemTrailingEdge - p.itemLeadingEdge) * viewport,
       );
+      if (p.itemLeadingEdge < 1 && p.index > last.index) last = p;
     }
-    final total = _extents.total;
-    if (total <= 0) return;
-    final offset =
-        _extents.starts[top.index] - top.itemLeadingEdge * viewport;
-    final extent = math.min(1.0, viewport / total);
-    _scrubView.value = (
-      top: (offset / total).clamp(0.0, 1 - extent),
-      extent: extent,
-    );
+    // How far down row [p] the screen's edge at [edge] falls.
+    double at(ItemPosition p, double edge) {
+      final size = p.itemTrailingEdge - p.itemLeadingEdge;
+      final into =
+          size <= 0 ? 0.0 : ((edge - p.itemLeadingEdge) / size).clamp(0.0, 1.0);
+      return p.index + into;
+    }
+
+    _scrubView.value = (top: at(top, 0), bottom: at(last, 1));
   }
 
-  /// Puts the top of the screen at [fraction] of the transcript's height.
-  void _scrubTo(double fraction) {
+  /// Puts the top of the screen at row position [position].
+  void _scrubTo(double position) {
     final viewport = _viewportHeight;
     if (!_scrollController.isAttached || viewport <= 0) return;
-    final total = _extents.total;
-    final (index, into) = _extents.locate(
-      math.min(fraction * total, math.max(0, total - viewport)),
-    );
+    final index = math.min(position.floor(), _extents.length - 1);
+    if (index < 0) return;
+    final starts = _extents.starts;
+    final into = (position - index) * (starts[index + 1] - starts[index]);
     _scrollController.jumpTo(index: index, alignment: -into / viewport);
-    // Unmeasured rows are estimates, so a jump to the foot can leave a gap
-    // under the last one; close it.
+    _closeGapAtFoot();
+  }
+
+  void _jumpToRow(int row) => _scrubTo(row.toDouble());
+
+  /// A jump near the end can leave a gap under the last row; close it.
+  void _closeGapAtFoot() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.isAttached) return;
       for (final p in _positionsListener.itemPositions.value) {
         if (p.index == _extents.length - 1 &&
             p.itemTrailingEdge < 0.999 &&
-            _extents.total > viewport) {
+            _extents.total > _viewportHeight) {
           _scrollController.jumpTo(
             index: p.index,
             alignment: p.itemLeadingEdge + 1 - p.itemTrailingEdge,
@@ -240,6 +253,24 @@ class _TranscriptViewState extends State<TranscriptView>
         }
       }
     });
+  }
+
+  /// Keeps the scrollbar grown while the page moves, and for a moment after.
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    // A jump from the bar itself reports a start and an end at once, which the
+    // timer rides over.
+    if (notification is ScrollStartNotification ||
+        notification is ScrollUpdateNotification) {
+      _scrollingTimer?.cancel();
+      _scrolling.value = true;
+    } else if (notification is ScrollEndNotification) {
+      _scrollingTimer?.cancel();
+      _scrollingTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted) _scrolling.value = false;
+      });
+    }
+    return false;
   }
 
   /// A starting guess at each row's height, before it has been laid out.
@@ -471,9 +502,12 @@ class _TranscriptViewState extends State<TranscriptView>
                             child: LayoutBuilder(
                               builder: (context, box) {
                                 _layOutScrubber(vm, box.biggest);
-                                return SelectionArea(
-                                  contextMenuBuilder: _selectionToolbar,
-                                  child: _buildTranscriptList(vm),
+                                return NotificationListener<ScrollNotification>(
+                                  onNotification: _onScroll,
+                                  child: SelectionArea(
+                                    contextMenuBuilder: _selectionToolbar,
+                                    child: _buildTranscriptList(vm),
+                                  ),
                                 );
                               },
                             ),
@@ -1038,42 +1072,47 @@ class _TranscriptViewState extends State<TranscriptView>
 
   Widget _buildScrubber(TranscriptViewModel vm) {
     final theme = Theme.of(context);
+    String nameOf(Speech speech) => speech.hasNamedSpeaker
+        ? speakerIdentityFor(speech, vm.memberForSpeech(speech)).name
+        : '';
+    // Worked out when the debate changes, not on every frame of a scroll.
+    final colors = [
+      Colors.transparent,
+      for (final s in vm.speeches)
+        _scrubberColor(s, vm.memberForSpeech(s), theme),
+    ];
+    final sections = readerSections(
+      vm.speeches,
+      nameOf: nameOf,
+      fallbackTitle: vm.primaryDebateTitle ?? '',
+      firstRow: _speechListStartIndex,
+    );
+    String detailFor(int row) {
+      final index =
+          (row - _speechListStartIndex).clamp(0, vm.speeches.length - 1);
+      final speech = vm.speeches[index];
+      final time = vm.estimatedTimeForSpeechIndex(index);
+      return [
+        if (nameOf(speech).isNotEmpty) nameOf(speech),
+        if (time != null) time,
+      ].join(', ');
+    }
+
     // Rebuilt as rows are measured, so the stretches stay to scale.
     return ValueListenableBuilder<ScrubView>(
       valueListenable: _scrubView,
-      builder: (context, _, _) => _scrubber(vm, theme),
-    );
-  }
-
-  Widget _scrubber(TranscriptViewModel vm, ThemeData theme) {
-    final starts = _extents.starts;
-    final ready = _extents.length == vm.speeches.length + _speechListStartIndex;
-    return PartyScrubber(
-      colors: [
-        Colors.transparent,
-        for (final s in vm.speeches)
-          _scrubberColor(s, vm.memberForSpeech(s), theme),
-      ],
-      weights: ready
-          ? [
-              for (var i = 0; i + 1 < starts.length; i++)
-                starts[i + 1] - starts[i],
-            ]
-          : List.filled(vm.speeches.length + _speechListStartIndex, 1),
-      view: _scrubView,
-      labelFor: (row) {
-        final index =
-            (row - _speechListStartIndex).clamp(0, vm.speeches.length - 1);
-        final speech = vm.speeches[index];
-        final name = speech.isDivision
-            ? 'Vote'
-            : (speech.hasNamedSpeaker
-                ? speakerIdentityFor(speech, vm.memberForSpeech(speech)).name
-                : vm.primaryDebateTitle ?? '');
-        final time = vm.estimatedTimeForSpeechIndex(index);
-        return time == null ? name : '$name, $time';
-      },
-      onScrub: _scrubTo,
+      builder: (context, _, _) => PartyScrubber(
+        colors: colors,
+        starts: _extents.length == colors.length
+            ? _extents.starts
+            : [for (var i = 0; i <= colors.length; i++) i.toDouble()],
+        sections: sections,
+        view: _scrubView,
+        scrolling: _scrolling,
+        detailFor: detailFor,
+        onScrub: _scrubTo,
+        onJump: _jumpToRow,
+      ),
     );
   }
 
