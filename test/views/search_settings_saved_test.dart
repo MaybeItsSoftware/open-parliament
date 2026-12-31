@@ -103,9 +103,9 @@ void main() {
 
     await tester.tap(find.text('Clear cached data'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear cached maps'));
+    await tester.tap(find.text('Clear cached councillors'));
     await tester.pumpAndSettle();
-    expect(find.text('Clear cached maps?'), findsOneWidget);
+    expect(find.text('Clear cached councillors?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);

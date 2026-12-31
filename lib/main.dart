@@ -7,6 +7,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
+import 'services/boundary_service.dart';
 import 'services/database_service.dart';
 import 'services/parliamentary_data_service.dart';
 import 'services/saved_speeches_service.dart';
@@ -82,6 +83,7 @@ void _startApp({
     ),
   );
   unawaited(deleteOldTileCache());
+  unawaited(BoundaryService.deleteOldCache());
   // Keep the per-day sitting cache bounded. Runs after the first frame and
   // only touches days older than the recent window, so it can't race the
   // landing screen.

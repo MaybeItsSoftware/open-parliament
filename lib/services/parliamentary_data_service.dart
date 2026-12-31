@@ -873,7 +873,6 @@ class ParliamentaryDataService {
       _db.evictSittings(protect: _speechesInFlight.keys.toSet());
 
   /// Deletes cached map boundary geometry (constituencies + councils).
-  Future<int> clearMapBoundaries() => _boundaryService.clearCache();
 
   /// Deletes cached council data: the councillor list and the control table.
   Future<int> clearCouncilData() async {
@@ -903,7 +902,6 @@ class ParliamentaryDataService {
     _liveApi.dispose();
     _billsApi.dispose();
     _lordsVotesApi.dispose();
-    _boundaryService.dispose();
     _councilControlService.dispose();
     _councillorService.dispose();
     _councillorEnrichmentService.dispose();

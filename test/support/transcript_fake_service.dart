@@ -196,8 +196,6 @@ class FakeTranscriptDataService implements ParliamentaryDataService {
   @override
   Future<int> evictOldSittings() async => 0;
 
-  @override
-  Future<int> clearMapBoundaries() async => 0;
 
   @override
   Future<int> clearCouncilData() async => 0;

@@ -155,13 +155,6 @@ const List<_CacheOption> _cacheOptions = [
     resultMessage: _debatesResult,
   ),
   _CacheOption(
-    title: 'Clear cached maps',
-    confirmBody: 'Stored map boundaries will be deleted. They will be '
-        're-downloaded the next time you open the map.',
-    clear: _clearMaps,
-    resultMessage: _mapsResult,
-  ),
-  _CacheOption(
     title: 'Clear cached councillors',
     confirmBody: 'Stored councillor and council control data will be deleted, '
         'then re-downloaded when next needed.',
@@ -186,17 +179,13 @@ const List<_CacheOption> _cacheOptions = [
 
 // Top-level tear-offs so the option list can stay `const`.
 Future<int> _clearDebates(SettingsViewModel vm) => vm.clearCachedDebates();
-Future<int> _clearMaps(SettingsViewModel vm) => vm.clearMapBoundaries();
 Future<int> _clearCouncils(SettingsViewModel vm) => vm.clearCouncilData();
 Future<int> _clearMembers(SettingsViewModel vm) => vm.clearCachedMembers();
 Future<int> _clearBills(SettingsViewModel vm) => vm.clearBillsCache();
 
 String _debatesResult(int count) => count == 0
     ? 'No cached debates found.'
-    : 'Cleared $count cached debate${count == 1 ? '' : 's'}.';
-String _mapsResult(int count) =>
-    count == 0 ? 'No cached maps found.' : 'Cleared cached maps.';
-String _councilsResult(int count) => count == 0
+    : 'Cleared $count cached debate${count == 1 ? '' : 's'}.';String _councilsResult(int count) => count == 0
     ? 'No cached councillor data found.'
     : 'Cleared cached councillor data.';
 String _membersResult(int count) => count == 0
