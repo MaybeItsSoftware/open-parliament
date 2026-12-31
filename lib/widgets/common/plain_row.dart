@@ -123,11 +123,14 @@ class RowTime extends StatelessWidget {
 
   const RowTime(this.time, {super.key});
 
+  /// The column's usual width.
+  static const double minWidth = 38;
+
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
       // A minimum, so large text widens the column instead of wrapping.
-      constraints: const BoxConstraints(minWidth: 38),
+      constraints: const BoxConstraints(minWidth: minWidth),
       child: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text(

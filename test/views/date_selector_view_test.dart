@@ -399,11 +399,11 @@ void main() {
   );
 
   testWidgets(
-    'a long debate is a card with up to three faces',
+    'a long debate is a section with up to three faces',
     (tester) async {
       await _pumpDebateFeed(tester, _FakeServiceWithSpeakers());
 
-      expect(find.byType(Card), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
       expect(find.text('Yvette Cooper'), findsOneWidget);
       expect(find.text('Priti Patel'), findsOneWidget);
       expect(find.text('Charlie Maynard'), findsOneWidget);
@@ -422,7 +422,7 @@ void main() {
 
     await _pumpDebateFeed(tester, _FakeServiceWithPmqs());
 
-    expect(find.byType(Card), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
     expect(find.text('Andy Burnham'), findsOneWidget);
     expect(find.text('Prime Minister'), findsOneWidget);
     expect(find.text('Kemi Badenoch'), findsOneWidget);
