@@ -1,3 +1,13 @@
+# [1.0.0](https://github.com/MaybeItsSoftware/open-parliament/compare/v0.11.2...v1.0.0) (2026-12-31)
+
+
+* feat!: redesign the whole app ([#19](https://github.com/MaybeItsSoftware/open-parliament/issues/19)) ([8ab053c](https://github.com/MaybeItsSoftware/open-parliament/commit/8ab053cabbe31df874c96a0639ca0dd89fe56772))
+
+
+### BREAKING CHANGES
+
+* the app is redesigned throughout; this is version 1.0.0.
+
 ## [0.11.2](https://github.com/MaybeItsSoftware/open-parliament/compare/v0.11.1...v0.11.2) (2026-12-06)
 
 
