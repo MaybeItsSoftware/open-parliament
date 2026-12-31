@@ -20,6 +20,10 @@ class SavedSpeech {
   /// When the user saved it; used to order the Saved screen newest-first.
   final DateTime savedAt;
 
+  /// The speech on the Hansard website. Empty for speeches saved before the
+  /// link was recorded.
+  final String sourceUrl;
+
   const SavedSpeech({
     required this.speechId,
     required this.date,
@@ -29,7 +33,21 @@ class SavedSpeech {
     required this.speakerName,
     required this.speechText,
     required this.savedAt,
+    this.sourceUrl = '',
   });
+
+  /// Part of this speech: one paragraph or a highlighted section.
+  SavedSpeech part({required String id, required String text}) => SavedSpeech(
+        speechId: id,
+        date: date,
+        displayDate: displayDate,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        speakerName: speakerName,
+        speechText: text,
+        savedAt: DateTime.now(),
+        sourceUrl: sourceUrl,
+      );
 
   Map<String, dynamic> toJson() => {
         'speechId': speechId,
@@ -40,6 +58,7 @@ class SavedSpeech {
         'speakerName': speakerName,
         'speechText': speechText,
         'savedAt': savedAt.toIso8601String(),
+        'sourceUrl': sourceUrl,
       };
 
   factory SavedSpeech.fromJson(Map<String, dynamic> json) => SavedSpeech(
@@ -52,5 +71,6 @@ class SavedSpeech {
         speechText: json['speechText'] as String? ?? '',
         savedAt: DateTime.tryParse(json['savedAt'] as String? ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        sourceUrl: json['sourceUrl'] as String? ?? '',
       );
 }

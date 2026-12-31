@@ -3,6 +3,10 @@ import '../utils/speech_timecodes.dart';
 /// A single speech contribution made by a Member during a Parliamentary sitting.
 class Speech {
   final String id;
+
+  /// Hansard's public id for this contribution, used to link to it. Empty on
+  /// rows cached before it was stored.
+  final String externalId;
   final String debateId;
   final String debateTitle;
 
@@ -27,12 +31,17 @@ class Speech {
   /// of its own. Worked out on read, never stored.
   final bool isContinuation;
 
+  /// Given back to its speaker by position, so it is part of the speech that
+  /// started above, even if someone interrupted in between. Never stored.
+  final bool isFollowOn;
+
   /// Words repeated from the other House, printed without naming anyone.
   /// Worked out on read, never stored.
   final bool isQuotedText;
 
   const Speech({
     required this.id,
+    this.externalId = '',
     required this.debateId,
     required this.debateTitle,
     this.rootDebateId,
@@ -46,11 +55,13 @@ class Speech {
     required this.orderIndex,
     this.isContinuation = false,
     this.isQuotedText = false,
+    this.isFollowOn = false,
   });
 
   /// This paragraph as part of [speaker]'s speech.
   Speech attributedAs(Speech speaker, {required bool isContinuation}) => Speech(
         id: id,
+        externalId: externalId,
         debateId: debateId,
         debateTitle: debateTitle,
         rootDebateId: rootDebateId,
@@ -63,10 +74,12 @@ class Speech {
         timecode: timecode,
         orderIndex: orderIndex,
         isContinuation: isContinuation,
+        isFollowOn: true,
       );
 
   Speech asQuotedText() => Speech(
         id: id,
+        externalId: externalId,
         debateId: debateId,
         debateTitle: debateTitle,
         rootDebateId: rootDebateId,
@@ -115,6 +128,7 @@ class Speech {
       id: _asString(json['ItemId']) ??
           _asString(json['id']) ??
           '${debateId}_$orderIndex',
+      externalId: _asString(json['ExternalId']) ?? '',
       debateId: debateId,
       debateTitle: debateTitle,
       rootDebateId: rootDebateId,
@@ -133,6 +147,7 @@ class Speech {
   factory Speech.fromDb(Map<String, dynamic> row) {
     return Speech(
       id: (row['id'] as String?) ?? '',
+      externalId: (row['external_id'] as String?) ?? '',
       debateId: (row['debate_id'] as String?) ?? '',
       debateTitle: (row['debate_title'] as String?) ?? '',
       rootDebateId: row['root_debate_id'] as String?,
@@ -150,6 +165,7 @@ class Speech {
   /// Serialises this speech for insertion into SQLite.
   Map<String, dynamic> toDb() => {
         'id': id,
+        'external_id': externalId,
         'debate_id': debateId,
         'debate_title': debateTitle,
         'root_debate_id': rootDebateId,

@@ -56,7 +56,18 @@ void main() {
   ) async {
     await _openSheet(tester);
 
-    expect(find.text('Copy text'), findsOneWidget);
+    for (final label in [
+      'Highlight a section',
+      'Share text',
+      'Share as image',
+      'Copy',
+      'Save in app',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    // One paragraph, no link: neither choice is offered.
+    expect(find.text('This paragraph'), findsNothing);
+    expect(find.text('Share Hansard link'), findsNothing);
     expect(find.text('Watch from here'), findsNothing);
   });
 
@@ -78,5 +89,46 @@ void main() {
 
     expect(calls, 1);
     expect(find.byType(SpeechActionsSheet), findsNothing);
+  });
+
+  testWidgets('saves the whole speech unless the paragraph is chosen', (
+    tester,
+  ) async {
+    final saved = SavedSpeechesService();
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: saved,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSpeechActionsSheet(
+                  context,
+                  speech: _speech,
+                  paragraph: _speech.part(id: 's2#p', text: 'Only this.'),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save in app'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('This paragraph'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save in app'));
+    await tester.pumpAndSettle();
+
+    expect(
+      saved.saved.map((s) => s.speechText),
+      unorderedEquals(['I beg to move.', 'Only this.']),
+    );
   });
 }

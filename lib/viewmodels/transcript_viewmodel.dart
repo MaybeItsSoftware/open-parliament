@@ -11,6 +11,7 @@ import '../utils/parliament_live.dart' as live_url;
 import '../utils/party_tokens.dart';
 import '../utils/speaker_identity.dart';
 import '../utils/speech_normaliser.dart';
+import '../utils/speech_share.dart';
 import '../utils/speech_timecodes.dart';
 
 /// The launch URL (always) and optional inline player URL for embedding a
@@ -101,6 +102,19 @@ class TranscriptViewModel extends ChangeNotifier {
   bool _isDisposed = false;
 
   List<Speech> get speeches => List.unmodifiable(_speeches);
+
+  /// The page for [speech] on the Hansard website.
+  String hansardUrlFor(Speech speech) => hansardUrl(
+        house: _houseByDebateId[speech.rootDebateId] ??
+            _houseByDebateId[speech.debateId] ??
+            _primaryHouse ??
+            '',
+        date: date,
+        debateId: speech.debateId,
+        debateTitle: speech.debateTitle,
+        contributionId: speech.externalId,
+      );
+  Map<String, String> _houseByDebateId = const {};
   Map<int, Member> get memberCache => Map.unmodifiable(_memberCache);
   List<SpeakerEntry> get speakers => List.unmodifiable(_speakers);
   String? get primaryDebateTitle => _primaryDebateTitle;
@@ -185,6 +199,7 @@ class TranscriptViewModel extends ChangeNotifier {
   Future<void> _applySpeeches(List<Speech> allRawSpeeches) async {
     final debates = await _service.getDebatesForDate(date);
     final rootIds = debates.map((d) => d.id).toSet();
+    _houseByDebateId = {for (final d in debates) d.id: d.house};
 
     final rawSpeeches = initialDebateId != null
         ? _speechesForRootDebate(allRawSpeeches, rootIds, initialDebateId!)

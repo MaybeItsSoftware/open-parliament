@@ -14,6 +14,7 @@ import '../services/parliamentary_data_service.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../utils/speaker_identity.dart';
+import '../utils/speech_turn.dart';
 import '../utils/webview_background.dart';
 import '../utils/webview_media_guard.dart';
 import '../viewmodels/transcript_viewmodel.dart';
@@ -924,22 +925,31 @@ class _TranscriptViewState extends State<TranscriptView>
         parliamentLiveSectionHasVideo(_vm.primarySection)
             ? _vm.parliamentLiveClockLabelForSpeechIndex(speechIndex)
             : null;
+    final rows = speechRows(_vm.speeches, speechIndex);
+    SavedSpeech snapshot(String id, String text) => SavedSpeech(
+          speechId: id,
+          date: widget.date,
+          displayDate: widget.displayDate,
+          debateId: speech.debateId,
+          debateTitle: speech.debateTitle,
+          speakerName: speaker.name,
+          speechText: text,
+          savedAt: DateTime.now(),
+          sourceUrl: _vm.hansardUrlFor(_vm.speeches[rows.first]),
+        );
     showSpeechActionsSheet(
       context,
       onWatchFromHere:
           clockLabel == null ? null : () => _watchSpeechFrom(speechIndex),
       watchFromHereLabel:
           clockLabel == null ? null : 'Parliament Live from about $clockLabel',
-      speech: SavedSpeech(
-        speechId: speech.id,
-        date: widget.date,
-        displayDate: widget.displayDate,
-        debateId: speech.debateId,
-        debateTitle: speech.debateTitle,
-        speakerName: speaker.name,
-        speechText: speech.speechText,
-        savedAt: DateTime.now(),
+      speech: snapshot(
+        _vm.speeches[rows.first].id,
+        rows.map((i) => _vm.speeches[i].speechText.trim()).join('\n\n'),
       ),
+      paragraph: rows.length == 1
+          ? null
+          : snapshot('${speech.id}#p', speech.speechText.trim()),
     );
   }
 
