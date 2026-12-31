@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../reader_selection.dart';
+
 /// Splits [text] into spans, wrapping every case-insensitive occurrence of
 /// [query] with [highlightStyle] merged over [style]. Used to mark
 /// find-in-transcript search matches inline within speech text and speaker
@@ -57,7 +59,8 @@ class HighlightedText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (query.trim().isEmpty) {
+    final marks = SavedMarks.of(context, text);
+    if (query.trim().isEmpty && marks.isEmpty) {
       return Text(text, style: style, textAlign: textAlign);
     }
     final theme = Theme.of(context);
@@ -66,16 +69,29 @@ class HighlightedText extends StatelessWidget {
       color: theme.colorScheme.onTertiaryContainer,
       fontWeight: FontWeight.bold,
     );
-    return Text.rich(
-      TextSpan(
-        children: highlightedSpans(
-          text: text,
+    List<InlineSpan> searched(String part, TextStyle? style) =>
+        highlightedSpans(
+          text: part,
           query: query,
           style: style,
           highlightStyle: highlightStyle,
-        ),
-      ),
-      textAlign: textAlign,
+        );
+
+    final marked = (style ?? const TextStyle()).copyWith(
+      backgroundColor: theme.colorScheme.primaryContainer,
+      color: theme.colorScheme.onPrimaryContainer,
     );
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final mark in marks) {
+      if (mark.start < at || mark.end > text.length) continue;
+      if (mark.start > at) {
+        spans.addAll(searched(text.substring(at, mark.start), style));
+      }
+      spans.addAll(searched(text.substring(mark.start, mark.end), marked));
+      at = mark.end;
+    }
+    if (at < text.length) spans.addAll(searched(text.substring(at), style));
+    return Text.rich(TextSpan(children: spans), textAlign: textAlign);
   }
 }

@@ -26,6 +26,9 @@ class SpeakerContributionCard extends StatelessWidget {
   /// Which House's Standing Orders a mention refers to.
   final bool lords;
 
+  /// Opens save and send choices for the whole speech.
+  final VoidCallback? onMore;
+
   const SpeakerContributionCard({
     super.key,
     required this.speech,
@@ -35,6 +38,7 @@ class SpeakerContributionCard extends StatelessWidget {
     this.searchQuery = '',
     this.continuesBelow = false,
     this.lords = false,
+    this.onMore,
   });
 
   @override
@@ -78,28 +82,45 @@ class SpeakerContributionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!speech.isContinuation) ...[
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onMemberTap,
+            // Only what was said can be selected, not who said it.
+            SelectionContainer.disabled(
               child: Row(
                 children: [
-                  // No circle for a speaker we can't match to a person.
-                  if (member != null) ...[
-                    SpeakerPortrait(
-                      member: member,
-                      fallbackName: speaker.name,
-                      partyColor: partyColor,
-                      size: 38,
-                    ),
-                    const SizedBox(width: 10),
-                  ],
                   Expanded(
-                    child: _NameLine(
-                      speaker: speaker,
-                      timeLabel: timeLabel,
-                      searchQuery: searchQuery,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onMemberTap,
+                      child: Row(
+                        children: [
+                          // No circle for a speaker we can't match to a person.
+                          if (member != null) ...[
+                            SpeakerPortrait(
+                              member: member,
+                              fallbackName: speaker.name,
+                              partyColor: partyColor,
+                              size: 38,
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: _NameLine(
+                              speaker: speaker,
+                              timeLabel: timeLabel,
+                              searchQuery: searchQuery,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                  if (onMore != null)
+                    IconButton(
+                      tooltip: 'Save or share speech',
+                      icon: const Icon(Icons.more_vert, size: 20),
+                      color: theme.colorScheme.onSurfaceVariant,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onMore,
+                    ),
                 ],
               ),
             ),

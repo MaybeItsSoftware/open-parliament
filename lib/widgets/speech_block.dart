@@ -45,6 +45,9 @@ class SpeechBlock extends StatelessWidget {
   /// Opens the voting list for a division, given its number that day.
   final ValueChanged<int>? onSeeVotes;
 
+  /// Opens save and send choices for the whole speech.
+  final VoidCallback? onMore;
+
   const SpeechBlock({
     super.key,
     required this.speech,
@@ -56,6 +59,7 @@ class SpeechBlock extends StatelessWidget {
     this.onSeeVotes,
     this.continuesBelow = false,
     this.opensQuote = false,
+    this.onMore,
   });
 
   @override
@@ -102,6 +106,7 @@ class SpeechBlock extends StatelessWidget {
       searchQuery: searchQuery,
       continuesBelow: continuesBelow,
       lords: lords,
+      onMore: onMore,
     );
   }
 
