@@ -88,6 +88,17 @@ void main() {
     });
   });
 
+  group('parliamentLiveInstant', () {
+    test('uses the sitting day with the winter and summer offsets', () {
+      expect(parliamentLiveInstant('2026-12-09', '11:59:00'),
+          '2026-12-09T11:59:00+00:00');
+      expect(parliamentLiveInstant('2026-03-29', '14:00:00'),
+          '2026-03-29T14:00:00+01:00');
+      expect(parliamentLiveInstant('2026-10-25', '14:00:00'),
+          '2026-10-25T14:00:00+00:00');
+    });
+  });
+
   group('parliamentLivePlayerUrl', () {
     const guid = 'cb8ee89c-cdfc-4cd8-97a0-d6fd304b765f';
 

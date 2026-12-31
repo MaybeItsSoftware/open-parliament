@@ -3,21 +3,81 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/legislation_service.dart';
 import '../services/parliamentary_data_service.dart';
-import '../utils/house_colors.dart';
+import '../utils/uk_dates.dart';
 import '../viewmodels/bills_list_viewmodel.dart';
+import '../widgets/common/plain_row.dart';
+import '../widgets/common/screen_app_bar.dart';
+import '../widgets/common/underline_tabs.dart';
+import 'acts_tab.dart';
 import 'bill_view.dart';
-import 'bills_timeline_view.dart';
+import 'search_view.dart';
 
-/// Main view listing the most recently updated bills before Parliament.
+/// Bills before Parliament, those coming up, and the Acts they became.
 class BillsListView extends StatefulWidget {
-  const BillsListView({super.key});
+  /// For tests.
+  final LegislationService? legislation;
+
+  const BillsListView({super.key, this.legislation});
 
   @override
   State<BillsListView> createState() => _BillsListViewState();
 }
 
 class _BillsListViewState extends State<BillsListView> {
+  int _tab = 0;
+  final Set<int> _opened = {0};
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: ScreenAppBar(
+        title: 'Bills',
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SearchView()),
+            ),
+          ),
+        ],
+        bottom: UnderlineTabs(
+          labels: const ['Recent', 'Coming up', 'Acts'],
+          selected: _tab,
+          onSelected: (i) => setState(() {
+            _tab = i;
+            _opened.add(i);
+          }),
+        ),
+      ),
+      // Each tab loads when first opened and keeps its scroll position.
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          const _BillList(comingUp: false),
+          _opened.contains(1)
+              ? const _BillList(comingUp: true)
+              : const SizedBox.shrink(),
+          _opened.contains(2)
+              ? ActsTab(service: widget.legislation)
+              : const SizedBox.shrink(),
+        ],
+      ),
+    );
+  }
+}
+
+class _BillList extends StatefulWidget {
+  final bool comingUp;
+  const _BillList({required this.comingUp});
+
+  @override
+  State<_BillList> createState() => _BillListState();
+}
+
+class _BillListState extends State<_BillList> {
   late BillsListViewModel _vm;
   final _scrollController = ScrollController();
 
@@ -26,7 +86,11 @@ class _BillsListViewState extends State<BillsListView> {
     super.initState();
     _vm = BillsListViewModel(context.read<ParliamentaryDataService>());
     _scrollController.addListener(_onScroll);
-    unawaited(_vm.load());
+    if (widget.comingUp) {
+      _vm.toggleComingUp(true);
+    } else {
+      unawaited(_vm.load());
+    }
   }
 
   @override
@@ -38,132 +102,54 @@ class _BillsListViewState extends State<BillsListView> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
       unawaited(_vm.loadMore());
     }
   }
 
-  Color _houseColor(String house) => switch (house.toLowerCase()) {
-        'lords' => HouseColors.lords,
-        'commons' => HouseColors.commons,
-        _ => HouseColors.mixed,
-      };
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          children: [
-            Icon(Icons.article_outlined),
-            SizedBox(width: 8),
-            Flexible(child: Text("Proposed Bills", overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.gavel_outlined),
-            tooltip: "Acts of Parliament",
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const BillsTimelineView(),
-              ),
-            ),
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) {
+        if (_vm.isLoading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (_vm.bills.isEmpty) return _buildEmpty();
+        return RefreshIndicator(
+          onRefresh: _vm.load,
+          child: ListView.builder(
+            controller: _scrollController,
+            itemCount: _vm.bills.length + (_vm.hasMore ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i == _vm.bills.length) {
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return _buildRow(_vm.bills[i]);
+            },
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(
-                  value: false,
-                  label: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4),
-                    child: Text("Recent"),
-                  ),
-                ),
-                ButtonSegment(
-                  value: true,
-                  label: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4),
-                    child: Text("Coming Up"),
-                  ),
-                ),
-              ],
-              selected: {_vm.showComingUp},
-              onSelectionChanged: (val) =>
-                  setState(() => _vm.toggleComingUp(val.first)),
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: ChangeNotifierProvider.value(
-        value: _vm,
-        child: Consumer<BillsListViewModel>(
-          builder: (context, vm, _) {
-            if (vm.isLoading) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (vm.bills.isEmpty) {
-              return _buildEmpty(context, vm);
-            }
-            return RefreshIndicator(
-              onRefresh: vm.load,
-              child: ListView.separated(
-                controller: _scrollController,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: vm.bills.length + (vm.hasMore ? 1 : 0),
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  if (i == vm.bills.length) {
-                    return const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  return _buildTile(context, vm, vm.bills[i]);
-                },
-              ),
-            );
-          },
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildTile(BuildContext context, BillsListViewModel vm, BillListItem bill) {
-    final theme = Theme.of(context);
-    final hColor = _houseColor(bill.house);
-    final subtitle = [
-      if (bill.house.isNotEmpty) bill.house,
-      if (bill.nextSitting != null)
-        "Next: ${_formatDate(bill.nextSitting!)}"
-      else if (bill.stageDescription?.isNotEmpty == true)
-        bill.stageDescription!,
-    ].join(" · ");
-
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: hColor.withValues(alpha: 0.15),
-        child: Icon(Icons.article, color: hColor, size: 20),
-      ),
-      title: Text(
-        bill.title,
-        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-      ),
-      subtitle: subtitle.isNotEmpty ? Text(subtitle) : null,
-      trailing: (vm.showComingUp ? bill.nextSitting : bill.lastUpdate) != null
-          ? Text(
-              _formatDate(vm.showComingUp ? bill.nextSitting! : bill.lastUpdate!),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            )
-          : null,
+  Widget _buildRow(BillListItem bill) {
+    final stage = bill.stageDescription ?? '';
+    final detail = [
+      if (bill.house.isNotEmpty && bill.house != 'Unassigned') bill.house,
+      if (stage.isNotEmpty) '${stage[0].toLowerCase()}${stage.substring(1)}',
+    ].join(', ');
+    final date = widget.comingUp ? bill.nextSitting : bill.lastUpdate;
+    return PlainRow(
+      title: bill.title,
+      detail: detail.isEmpty
+          ? null
+          : detail[0].toUpperCase() + detail.substring(1),
+      trailing: date == null ? null : Text(shortDate(date)),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => BillView(billTitle: bill.title, billId: bill.id),
@@ -172,32 +158,22 @@ class _BillsListViewState extends State<BillsListView> {
     );
   }
 
-  Widget _buildEmpty(BuildContext context, BillsListViewModel vm) {
+  Widget _buildEmpty() {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.article_outlined, size: 48),
+            Text(_vm.error ?? 'No bills found.', textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            Text(vm.error ?? 'No recent bills found.'),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: () => unawaited(vm.load()),
-              child: const Text('Retry'),
+            FilledButton(
+              onPressed: () => unawaited(_vm.load()),
+              child: const Text('Try again'),
             ),
           ],
         ),
       ),
     );
-  }
-
-  static String _formatDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]}';
   }
 }

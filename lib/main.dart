@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:flutter_map_tile_caching/flutter_map_tile_caching.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
@@ -14,11 +13,17 @@ import 'services/saved_speeches_service.dart';
 import 'services/startup_prefetch_service.dart';
 import 'services/theme_service.dart';
 import 'services/party_service.dart';
+import 'theme/app_theme.dart';
 import 'utils/map_tiles.dart';
 import 'views/home_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Android 15 draws behind the system bars anyway; older versions have to be
+  // asked, or the gesture bar sits in its own strip under the bottom row.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
 
   // isOptional: local dev runs fine without a .env — SENTRY_DSN just reads
   // as empty and Sentry stays disabled below.
@@ -31,7 +36,6 @@ Future<void> main() async {
   // Independent of each other, so run concurrently: everything here delays
   // the first frame.
   await Future.wait([
-    _initMapTileCache(),
     themeService.load(),
     savedSpeechesService.load(),
     startupPrefetchService.load(),
@@ -63,17 +67,6 @@ Future<void> main() async {
   }
 }
 
-/// Opens the on-disk map tile cache and its stores.
-Future<void> _initMapTileCache() async {
-  final rootDirectory = await getApplicationSupportDirectory();
-  await FMTCObjectBoxBackend().initialise(rootDirectory: rootDirectory.path);
-  await Future.wait([
-    const FMTCStore(cartoLightCacheName).manage.create(),
-    const FMTCStore(cartoBaseCacheName).manage.create(),
-    const FMTCStore(cartoLabelsCacheName).manage.create(),
-  ]);
-}
-
 /// Launches the widget tree and kicks off optional startup prefetch.
 void _startApp({
   required ThemeService themeService,
@@ -87,6 +80,7 @@ void _startApp({
       startupPrefetchService: startupPrefetchService,
     ),
   );
+  unawaited(deleteOldTileCache());
   // Keep the per-day sitting cache bounded. Runs after the first frame and
   // only touches days older than the recent window, so it can't race the
   // landing screen.
@@ -155,25 +149,28 @@ class OpenParliamentApp extends StatelessWidget {
       child: Consumer<ThemeService>(
         builder:
             (context, theme, _) => MaterialApp(
+              builder: (context, child) {
+                final dark = Theme.of(context).brightness == Brightness.dark;
+                final icons = dark ? Brightness.light : Brightness.dark;
+                return AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness: icons,
+                    statusBarBrightness: Theme.of(context).brightness,
+                    systemNavigationBarColor: Colors.transparent,
+                    systemNavigationBarDividerColor: Colors.transparent,
+                    systemNavigationBarIconBrightness: icons,
+                    systemNavigationBarContrastEnforced: false,
+                  ),
+                  child: child!,
+                );
+              },
               title: 'Open Parliament',
               debugShowCheckedModeBanner: false,
               themeMode: theme.themeMode,
               navigatorObservers: [SentryNavigatorObserver()],
-              theme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: const Color(0xFF006B3C),
-                ),
-                useMaterial3: true,
-                appBarTheme: const AppBarTheme(centerTitle: true, elevation: 2),
-              ),
-              darkTheme: ThemeData(
-                colorScheme: ColorScheme.fromSeed(
-                  seedColor: const Color(0xFF006B3C),
-                  brightness: Brightness.dark,
-                ),
-                useMaterial3: true,
-                appBarTheme: const AppBarTheme(centerTitle: true, elevation: 2),
-              ),
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
               home: const HomeShell(),
             ),
       ),

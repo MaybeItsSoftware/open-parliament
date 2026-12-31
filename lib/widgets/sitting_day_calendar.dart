@@ -38,8 +38,12 @@ class SittingDayCalendar extends StatefulWidget {
   /// beyond this.
   final DateTime lastDay;
 
+  /// Where "Latest sitting" goes. When null it is looked up in the calendar.
+  final DateTime? latestSittingDay;
+
   const SittingDayCalendar({
     super.key,
+    this.latestSittingDay,
     required this.viewModel,
     required this.initialMonth,
     required this.selectedDay,
@@ -153,6 +157,31 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
     });
   }
 
+  /// How far "Latest sitting" looks back; the longest recess is under this.
+  static const int _latestLookbackMonths = 6;
+
+  Future<void> _openLatestSitting() async {
+    var latest = widget.latestSittingDay;
+    for (var back = 0; latest == null && back < _latestLookbackMonths; back++) {
+      final month = DateTime(widget.lastDay.year, widget.lastDay.month - back);
+      try {
+        final days = await widget.viewModel.sittingDaysInMonth(month);
+        for (final day in days) {
+          if (latest == null || day.isAfter(latest)) latest = day;
+        }
+      } catch (_) {
+        break;
+      }
+    }
+    if (!mounted) return;
+    if (latest == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Couldn’t find the latest sitting.')),
+      );
+    }
+    Navigator.of(context).pop(latest);
+  }
+
   /// Keeps the focused day within the `firstDay`..`lastDay` range that
   /// TableCalendar asserts. When the focused month is the current month, the
   /// 1st is fine; we only need to guard the upper bound.
@@ -200,11 +229,11 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
     // Sitting days get a solid, clearly-visible pill so they read as the only
     // tappable cells; non-sitting days are faded hard to recede into the grid.
     final sittingTextStyle = TextStyle(
-      color: scheme.onPrimaryContainer,
+      color: scheme.onSecondaryContainer,
       fontWeight: FontWeight.w600,
     );
     final sittingDecoration = BoxDecoration(
-      color: scheme.primaryContainer,
+      color: scheme.secondaryContainer,
       shape: BoxShape.circle,
     );
     final disabledColor = scheme.onSurface.withValues(alpha: 0.28);
@@ -224,7 +253,8 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
         padding: const EdgeInsets.only(bottom: 8),
         child: Stack(
           children: [
-            Column(
+            SingleChildScrollView(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_lastShownRecess != null)
@@ -251,6 +281,14 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
                   headerStyle: const HeaderStyle(
                     formatButtonVisible: false,
                     titleCentered: true,
+                    leftChevronIcon: Icon(
+                      Icons.chevron_left,
+                      semanticLabel: 'Previous month',
+                    ),
+                    rightChevronIcon: Icon(
+                      Icons.chevron_right,
+                      semanticLabel: 'Next month',
+                    ),
                   ),
                   calendarStyle: CalendarStyle(
                     // Sitting days: solid pill, full-strength label.
@@ -258,6 +296,16 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
                     defaultDecoration: sittingDecoration,
                     weekendTextStyle: sittingTextStyle,
                     weekendDecoration: sittingDecoration,
+                    selectedTextStyle: TextStyle(
+                      color: scheme.onPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    selectedDecoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    todayTextStyle: sittingTextStyle,
+                    todayDecoration: sittingDecoration,
                     // Non-sitting days: strongly faded, no fill.
                     disabledTextStyle: TextStyle(color: disabledColor),
                     outsideTextStyle: TextStyle(
@@ -350,7 +398,18 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
                     unawaited(_loadMonth(_focusedMonth));
                   },
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      onPressed: () => unawaited(_openLatestSitting()),
+                      child: const Text('Latest sitting'),
+                    ),
+                  ),
+                ),
               ],
+              ),
             ),
             if (_loading)
               const Positioned.fill(
@@ -393,8 +452,8 @@ class _SittingDayCalendarState extends State<SittingDayCalendar>
               ),
             ),
             Text(
-              '${SittingDayCalendar.formatRecessRange(recess.startDate, recess.endDate)}'
-              ' · Parliament was not sitting',
+              'Parliament was not sitting, '
+              '${SittingDayCalendar.formatRecessRange(recess.startDate, recess.endDate)}',
               style: Theme.of(context)
                   .textTheme
                   .bodySmall

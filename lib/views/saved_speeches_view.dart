@@ -3,11 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../models/saved_speech.dart';
 import '../services/saved_speeches_service.dart';
+import '../utils/uk_dates.dart';
+import '../widgets/common/plain_row.dart';
+import '../widgets/common/screen_app_bar.dart';
 import '../widgets/speech_actions_sheet.dart';
 import 'transcript_view.dart';
 
 /// Lists the user's bookmarked speeches, newest first. Tap a card to reopen
-/// the originating transcript; long-press (or the overflow) for share/remove.
+/// the originating transcript; long-press (or the overflow button) for share/remove.
 class SavedSpeechesView extends StatelessWidget {
   const SavedSpeechesView({super.key});
 
@@ -17,13 +20,11 @@ class SavedSpeechesView extends StatelessWidget {
     final items = saved.saved;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Saved')),
+      appBar: const ScreenAppBar(title: 'Saved'),
       body: items.isEmpty
           ? const _EmptyState()
-          : ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+          : ListView.builder(
               itemCount: items.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (context, index) =>
                   _SavedCard(speech: items[index]),
             ),
@@ -48,6 +49,12 @@ class _SavedCard extends StatelessWidget {
     );
   }
 
+  /// "17 Dec", or the stored wording if the date can't be read.
+  String get _date {
+    final date = DateTime.tryParse(speech.date);
+    return date == null ? speech.displayDate.trim() : shortDate(date);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -70,33 +77,28 @@ class _SavedCard extends StatelessWidget {
           const SnackBar(content: Text('Removed from saved')),
         );
       },
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        title: Text(
-          speech.speakerName.trim().isNotEmpty
-              ? speech.speakerName
-              : speech.debateTitle,
-          style: theme.textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.w700),
+      child: PlainRow(
+        title:
+            speech.speakerName.trim().isNotEmpty
+                ? speech.speakerName
+                : speech.debateTitle,
+        detail: [
+          speech.debateTitle.trim(),
+          _date,
+        ].where((s) => s.isNotEmpty).join(', '),
+        below: Text(
+          speech.speechText.trim(),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            height: 1.5,
+            letterSpacing: 0,
+          ),
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              speech.speechText.trim(),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              [speech.debateTitle.trim(), speech.displayDate.trim()]
-                  .where((s) => s.isNotEmpty)
-                  .join(' · '),
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ],
+        trailing: IconButton(
+          tooltip: 'More options',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => showSpeechActionsSheet(context, speech: speech),
         ),
         onTap: () => _open(context),
         onLongPress: () => showSpeechActionsSheet(context, speech: speech),

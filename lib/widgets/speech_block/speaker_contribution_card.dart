@@ -47,88 +47,71 @@ class SpeakerContributionCard extends StatelessWidget {
     final partyColor =
         party_util.partyColor(partyKey, fallback: const Color(0xFF6C757D));
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border(left: BorderSide(color: partyColor, width: 4)),
-          color: partyColor.withValues(alpha: 0.06),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                onTap: onMemberTap,
-                child: SpeakerPortrait(
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onMemberTap,
+            child: Row(
+              children: [
+                SpeakerPortrait(
                   member: member,
                   fallbackName: speaker.name,
                   partyColor: partyColor,
+                  size: 38,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    GestureDetector(
-                      onTap: onMemberTap,
-                      child: _NameLine(
-                        speaker: speaker,
-                        partyColor: partyColor,
-                        timeLabel: timeLabel,
-                        searchQuery: searchQuery,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    HighlightedText(
-                      speech.speechText,
-                      query: searchQuery,
-                      style: speech.isQuote
-                          ? textTheme.bodyMedium?.copyWith(
-                              fontStyle: FontStyle.italic,
-                            )
-                          : textTheme.bodyMedium,
-                      textAlign: TextAlign.justify,
-                    ),
-                    if (standingOrders.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (final order in standingOrders)
-                            ActionChip(
-                              avatar:
-                                  const Icon(Icons.gavel_outlined, size: 14),
-                              label: Text(
-                                order.shortCode,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              tooltip: order.title,
-                              onPressed: () =>
-                                  StandingOrderHelpers.showStandingOrderSheet(
-                                context,
-                                order,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _NameLine(
+                    speaker: speaker,
+                    timeLabel: timeLabel,
+                    searchQuery: searchQuery,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          const SizedBox(height: 8),
+          HighlightedText(
+            speech.speechText,
+            query: searchQuery,
+            style: textTheme.bodyMedium?.copyWith(
+              fontSize: 14.5,
+              height: 1.5,
+              fontStyle: speech.isQuote ? FontStyle.italic : null,
+            ),
+          ),
+          if (standingOrders.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final order in standingOrders)
+                  Tooltip(
+                    message: order.title,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.gavel_outlined, size: 16),
+                      label: Text(order.shortCode),
+                      onPressed: () =>
+                          StandingOrderHelpers.showStandingOrderSheet(
+                        context,
+                        order,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -163,13 +146,11 @@ class SpeakerPortrait extends StatelessWidget {
 
 class _NameLine extends StatelessWidget {
   final SpeakerIdentity speaker;
-  final Color partyColor;
   final String? timeLabel;
   final String searchQuery;
 
   const _NameLine({
     required this.speaker,
-    required this.partyColor,
     required this.timeLabel,
     this.searchQuery = '',
   });
@@ -178,42 +159,39 @@ class _NameLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
-    final nameColor =
-        isSpeakerRole(speaker) ? theme.colorScheme.onSurface : partyColor;
-    return Column(
+    final small = textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    // One line under the name: the office if they spoke from one, else
+    // the seat.
+    final role = speaker.title.isNotEmpty
+        ? speaker.title
+        : (speaker.constituency.isNotEmpty
+            ? 'MP for ${speaker.constituency}'
+            : '');
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: HighlightedText(
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HighlightedText(
                 speaker.name,
                 query: searchQuery,
                 style: textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: nameColor,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-            ),
-            if (timeLabel != null && timeLabel!.isNotEmpty)
-              Text(
-                timeLabel!,
-                style: textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-          ],
-        ),
-        if (speaker.title.isNotEmpty)
-          Text(
-            speaker.title,
-            style: textTheme.bodySmall,
+              if (role.isNotEmpty) Text(role, style: small),
+            ],
           ),
-        if (speaker.constituency.isNotEmpty)
-          Text(
-            'MP for ${speaker.constituency}',
-            style: textTheme.bodySmall,
+        ),
+        if (timeLabel != null && timeLabel!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Text(timeLabel!, style: small),
           ),
       ],
     );

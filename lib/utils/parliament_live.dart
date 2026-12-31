@@ -26,6 +26,22 @@ Uri parliamentLiveEventUrl(String guid, {String? timecode}) {
   return base.replace(queryParameters: {'in': timecode});
 }
 
+/// The standalone player reads a bare `HH:MM:SS` as a time *today*, so give it
+/// the sitting day and UK clock offset too.
+String parliamentLiveInstant(String date, String timecode) {
+  final day = DateTime.tryParse('${date}T12:00:00Z');
+  if (day == null) return timecode;
+  // British Summer Time: last Sunday of March to last Sunday of October.
+  DateTime lastSunday(int month) {
+    final last = DateTime.utc(day.year, month + 1, 0, 12);
+    return last.subtract(Duration(days: last.weekday % 7));
+  }
+
+  final summer =
+      !day.isBefore(lastSunday(3)) && day.isBefore(lastSunday(10));
+  return '${date}T$timecode${summer ? '+01:00' : '+00:00'}';
+}
+
 /// Direct URL for the standalone player app used by parliamentlive.tv.
 ///
 /// This is intentionally different from [parliamentLiveEventUrl], which loads

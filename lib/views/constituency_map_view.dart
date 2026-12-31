@@ -294,7 +294,7 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
           final searchMatches = _searchMatches(_searchQuery);
           return Scaffold(
             appBar: AppBar(
-              title: const Text('Control Map'),
+              title: const Text('Map'),
               bottom: PreferredSize(
                 preferredSize: Size.fromHeight(_showSearch ? 112 : 56),
                 child: Padding(
@@ -439,7 +439,7 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
                     onTap: (_, point) => _handleTap(point),
                   ),
                   children: [
-                    buildCartoBaseTileLayer(context),
+                    buildMapGroundLayer(),
                     if (vm.areas.isNotEmpty) _basePolygonLayerFor(vm.areas),
                     // The selection highlight lives in its own tiny layer so
                     // tapping never rebuilds (and re-projects) the base layer.
@@ -449,7 +449,8 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
                         simplificationTolerance: _polygonTolerance,
                       ),
                     // Labels sit above the fills so place names stay legible.
-                    buildCartoLabelsTileLayer(context),
+                    buildMapLabelsLayer(),
+                    const MapCredit(),
                   ],
                 ),
                 if (vm.isLoading && vm.areas.isEmpty)

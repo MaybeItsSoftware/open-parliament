@@ -11,15 +11,19 @@ import '../models/member.dart';
 import '../models/saved_speech.dart';
 import '../models/speech.dart';
 import '../services/parliamentary_data_service.dart';
-import '../utils/house_colors.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../utils/speaker_identity.dart';
 import '../utils/webview_background.dart';
 import '../viewmodels/transcript_viewmodel.dart';
+import '../widgets/common/screen_app_bar.dart';
+import '../widgets/common/underline_tabs.dart';
+import '../widgets/party_scrubber.dart';
+import '../widgets/pmqs.dart';
 import '../widgets/speech_actions_sheet.dart';
 import '../widgets/speech_block.dart';
 import 'bill_view.dart';
+import 'division_view.dart';
 import 'member_view.dart';
 
 /// Displays the verbatim transcript for a single Parliamentary sitting day.
@@ -32,8 +36,9 @@ import 'member_view.dart';
 ///    through the use of `const` constructors and `RepaintBoundary`.
 ///
 /// Navigation:
-///  - A right-edge minimap shows one party-coloured segment per speech and
-///    scrolls in parallax with the main list. Tap any segment to jump.
+///  - [PartyScrubber] down the right edge shows the whole debate by party;
+///    tap or drag it to jump.
+///  - PMQs opens on [PmqsOpener] unless a particular speech was asked for.
 class TranscriptView extends StatefulWidget {
   final String date;
   final String displayDate;
@@ -72,7 +77,12 @@ class _TranscriptViewState extends State<TranscriptView>
   final ItemScrollController _scrollController = ItemScrollController();
   final ItemPositionsListener _positionsListener =
       ItemPositionsListener.create();
-  final ScrollController _minimapController = ScrollController();
+
+  /// Speech at the top of the list, for the scrubber handle.
+  final ValueNotifier<int> _topSpeech = ValueNotifier(0);
+
+  /// Set once "Read the exchange" is chosen on the PMQs opener.
+  bool _readingPmqs = false;
 
   /// Find-in-transcript search. Matching is a synchronous scan over the
   /// already-loaded [TranscriptViewModel.speeches] (no network calls), with
@@ -108,21 +118,6 @@ class _TranscriptViewState extends State<TranscriptView>
   /// collapsing to a single compact line so the pinned video tray has room.
   bool _scrolled = false;
 
-  /// Cumulative y-offsets in the minimap, one per speech plus a trailing
-  /// total (so [_segmentOffsets].length == speeches.length + 1). Recomputed
-  /// in [_buildMinimap] whenever the speech list count changes.
-  List<double> _segmentOffsets = const [0];
-  double _totalSegmentHeight = 0;
-
-  /// Minimap segment height = clamp(chars * _pxPerChar, _min, _max). This
-  /// makes the strip a faithful zoomed-out colour preview where long
-  /// speeches form thicker bands.
-  static const double _pxPerChar = 0.026;
-  static const double _minSegmentHeight = 8;
-  static const double _maxSegmentHeight = 160;
-  static const double _segmentGap = 3;
-  static const double _minimapWidth = 32;
-
   @override
   void initState() {
     super.initState();
@@ -150,7 +145,7 @@ class _TranscriptViewState extends State<TranscriptView>
     _vm.removeListener(_scrollToInitialSpeech);
     _focusTimer?.cancel();
     _trayController.dispose();
-    _minimapController.dispose();
+    _topSpeech.dispose();
     _pageController.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -171,41 +166,14 @@ class _TranscriptViewState extends State<TranscriptView>
     }
     if (topItem == null) return;
 
-    // Collapse the AppBar once the first item (the info header) has scrolled up.
-    final scrolled =
-        topItem.index > 0 || topItem.itemLeadingEdge < -0.01;
+    // The bar takes over the title once the PMQs panel is out of view.
+    final scrolled = topItem.index != _panelItem(_vm) ||
+        topItem.itemLeadingEdge < -0.01;
     if (scrolled != _scrolled) {
       setState(() => _scrolled = scrolled);
     }
 
-    final speechIndex = topItem.index - _speechListStartIndex;
-
-    // Fraction of the top item that is scrolled out of view above. Range
-    // [0, 1]; lets the minimap track the main list smoothly within an item.
-    final itemSpan = topItem.itemTrailingEdge - topItem.itemLeadingEdge;
-    final withinFraction = itemSpan > 0
-        ? (-topItem.itemLeadingEdge / itemSpan).clamp(0.0, 1.0)
-        : 0.0;
-
-    _syncMinimapScroll(speechIndex, withinFraction);
-  }
-
-  /// Slides the minimap so the current top speech's segment sits at the top
-  /// of the minimap viewport. The within-item fraction interpolates between
-  /// adjacent segment offsets so scrolling is smooth across boundaries.
-  void _syncMinimapScroll(int topIndex, double withinFraction) {
-    if (!_minimapController.hasClients) return;
-    if (_totalSegmentHeight <= 0) return;
-    if (topIndex < 0 || topIndex >= _segmentOffsets.length - 1) return;
-    final maxScroll = _minimapController.position.maxScrollExtent;
-    if (maxScroll <= 0) return;
-    final segStart = _segmentOffsets[topIndex];
-    final segEnd = _segmentOffsets[topIndex + 1];
-    final cumulative = segStart + (segEnd - segStart) * withinFraction;
-    final target = cumulative.clamp(0.0, maxScroll);
-    if ((_minimapController.offset - target).abs() > 0.5) {
-      _minimapController.jumpTo(target);
-    }
+    _topSpeech.value = (topItem.index - _speechListStartIndex).clamp(0, 1 << 30);
   }
 
   void _scrollToInitialSpeech() {
@@ -334,32 +302,34 @@ class _TranscriptViewState extends State<TranscriptView>
     }
   }
 
-  /// Rightmost segment index whose top edge is at or above `y`. Used for
-  /// converting a tap's local y into the speech to jump to.
-  int _segmentIndexForY(double y) {
-    final n = _segmentOffsets.length - 1;
-    if (n <= 0) return 0;
-    if (y <= 0) return 0;
-    if (y >= _totalSegmentHeight) return n - 1;
-    int lo = 0;
-    int hi = n - 1;
-    while (lo < hi) {
-      final mid = (lo + hi + 1) ~/ 2;
-      if (_segmentOffsets[mid] <= y) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return lo;
+  static const _weekdays = [
+    'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', //
+  ];
+  static const _months = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December', //
+  ];
+
+  /// "Thu 17 Dec", or "Thu 17 December" when [full].
+  String _shortDate({bool full = false}) {
+    final day = DateTime.tryParse(widget.date);
+    if (day == null) return widget.displayDate;
+    final month = _months[day.month - 1];
+    return '${_weekdays[day.weekday - 1]} ${day.day} '
+        '${full ? month : month.substring(0, 3)}';
   }
 
-  static double _segmentHeightFor(Speech speech) {
-    final chars = speech.speechText.length;
-    final raw = chars * _pxPerChar;
-    if (raw < _minSegmentHeight) return _minSegmentHeight;
-    if (raw > _maxSegmentHeight) return _maxSegmentHeight;
-    return raw;
+  void _readExchange() => setState(() => _readingPmqs = true);
+
+  void _backToOpener() {
+    // The video tray goes with the transcript, so start it closed next time.
+    _trayController.value = 0;
+    setState(() {
+      _readingPmqs = false;
+      _isPlayerOpen = false;
+      _playerEverOpened = false;
+      _scrolled = false;
+    });
   }
 
   @override
@@ -368,250 +338,35 @@ class _TranscriptViewState extends State<TranscriptView>
       value: _vm,
       child: Consumer<TranscriptViewModel>(
         builder: (context, vm, _) {
-          final house = vm.primaryHouse;
-          final appBarColor = _houseColor(house);
-          const appBarForeground = Color(0xFFFFE000);
+          final hasOpener = vm.isPmqs && widget.initialSpeechId == null;
+          if (hasOpener && !_readingPmqs && !vm.isLoading) {
+            return PmqsOpener(
+              floor: vm.pmqsFloor,
+              date: widget.date,
+              dateLabel: _shortDate(full: true),
+              onRead: _readExchange,
+            );
+          }
+          final theme = Theme.of(context);
           final titleText = (vm.primaryDebateTitle != null &&
                   vm.primaryDebateTitle!.isNotEmpty)
               ? vm.primaryDebateTitle!
-              : 'Hansard Debate';
+              : 'Hansard debate';
 
           return PopScope(
-            canPop: !_isSearchOpen,
+            canPop: !_isSearchOpen && !(hasOpener && _readingPmqs),
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
-              _closeSearch();
+              if (_isSearchOpen) {
+                _closeSearch();
+              } else {
+                _backToOpener();
+              }
             },
             child: Scaffold(
-              appBar: AppBar(
-                backgroundColor: appBarColor,
-                foregroundColor: appBarColor != null ? appBarForeground : null,
-                iconTheme:
-                    appBarColor != null
-                        ? const IconThemeData(color: appBarForeground)
-                        : null,
-                toolbarHeight: _scrolled ? 48 : kToolbarHeight,
-                bottom:
-                    vm.hasRelatedBill
-                        ? PreferredSize(
-                          preferredSize: const Size.fromHeight(42),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: SegmentedButton<int>(
-                                segments: [
-                                  const ButtonSegment<int>(
-                                    value: 0,
-                                    label: Text('Transcript'),
-                                    icon: Icon(
-                                      Icons.article_outlined,
-                                      size: 16,
-                                    ),
-                                  ),
-                                  ButtonSegment<int>(
-                                    value: 1,
-                                    label: Text(
-                                      'Bill: ${vm.relatedBillTitle}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.description_outlined,
-                                      size: 16,
-                                    ),
-                                  ),
-                                ],
-                                selected: {_selectedPageIndex},
-                                onSelectionChanged: (selection) {
-                                  final index = selection.first;
-                                  setState(() => _selectedPageIndex = index);
-                                  if (_pageController.hasClients) {
-                                    _pageController.animateToPage(
-                                      index,
-                                      duration: const Duration(
-                                        milliseconds: 300,
-                                      ),
-                                      curve: Curves.easeInOut,
-                                    );
-                                  }
-                                },
-                                showSelectedIcon: false,
-                                style: SegmentedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  selectedBackgroundColor:
-                                      appBarColor != null
-                                          ? appBarForeground.withValues(
-                                            alpha: 0.25,
-                                          )
-                                          : Theme.of(
-                                            context,
-                                          ).colorScheme.primaryContainer,
-                                  selectedForegroundColor:
-                                      appBarColor != null
-                                          ? appBarForeground
-                                          : Theme.of(
-                                            context,
-                                          ).colorScheme.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                        : null,
-                leading:
-                    _isSearchOpen
-                        ? IconButton(
-                          icon: const Icon(Icons.arrow_back),
-                          tooltip: 'Close search',
-                          onPressed: _closeSearch,
-                        )
-                        : null,
-                title:
-                    _isSearchOpen
-                        ? TextField(
-                          controller: _searchController,
-                          focusNode: _searchFocusNode,
-                          textInputAction: TextInputAction.search,
-                          style:
-                              appBarColor != null
-                                  ? const TextStyle(color: appBarForeground)
-                                  : null,
-                          cursorColor:
-                              appBarColor != null ? appBarForeground : null,
-                          decoration: InputDecoration(
-                            hintText: 'Search this debate',
-                            hintStyle:
-                                appBarColor != null
-                                    ? TextStyle(
-                                      color: appBarForeground.withValues(
-                                        alpha: 0.7,
-                                      ),
-                                    )
-                                    : null,
-                            border: InputBorder.none,
-                          ),
-                          onChanged: _onSearchChanged,
-                        )
-                        : AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          child:
-                              _scrolled
-                                  ? Text(
-                                    titleText,
-                                    key: const ValueKey('title-compact'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  )
-                                  : Column(
-                                    key: const ValueKey('title-full'),
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        titleText,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        widget.displayDate,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelMedium?.copyWith(
-                                          color:
-                                              appBarColor != null
-                                                  ? appBarForeground.withValues(
-                                                    alpha: 0.8,
-                                                  )
-                                                  : null,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                        ),
-                actions:
-                    _isSearchOpen
-                        ? [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Center(
-                              child: Text(
-                                _searchController.text.trim().isEmpty
-                                    ? ''
-                                    : (_searchMatches.isEmpty
-                                        ? 'No matches'
-                                        : '${_currentMatchPosition + 1} of ${_searchMatches.length}'),
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.labelMedium?.copyWith(
-                                  color:
-                                      appBarColor != null
-                                          ? appBarForeground
-                                          : null,
-                                ),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_up),
-                            tooltip: 'Previous match',
-                            onPressed:
-                                _searchMatches.isEmpty
-                                    ? null
-                                    : _goToPreviousMatch,
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_down),
-                            tooltip: 'Next match',
-                            onPressed:
-                                _searchMatches.isEmpty ? null : _goToNextMatch,
-                          ),
-                        ]
-                        : [
-                          IconButton(
-                            icon: const Icon(Icons.search),
-                            tooltip: 'Search this debate',
-                            onPressed: _openSearch,
-                          ),
-                          if (parliamentLiveSectionHasVideo(
-                            vm.primarySection,
-                          )) ...[
-                            if (_isPlayerOpen)
-                              FutureBuilder<ParliamentLiveTarget>(
-                                future: vm.parliamentLiveTarget(),
-                                builder: (context, snapshot) {
-                                  final target = snapshot.data;
-                                  if (target == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return IconButton(
-                                    icon: const Icon(Icons.open_in_new),
-                                    tooltip: 'Open full player',
-                                    onPressed:
-                                        () => _openParliamentLiveUrl(
-                                          target.launchUrl,
-                                          title:
-                                              'Parliament Live · ${target.title}',
-                                        ),
-                                  );
-                                },
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                _isPlayerOpen
-                                    ? Icons.smart_display
-                                    : Icons.smart_display_outlined,
-                              ),
-                              tooltip:
-                                  _isPlayerOpen
-                                      ? 'Hide Parliament Live video'
-                                      : 'Show Parliament Live video',
-                              onPressed: _togglePlayer,
-                            ),
-                          ],
-                        ],
-              ),
+              appBar: _isSearchOpen
+                  ? _buildSearchBar(context)
+                  : _buildTitleBar(vm, theme, titleText),
               body: LayoutBuilder(
                 builder: (context, constraints) {
                   final maxWidth =
@@ -619,25 +374,28 @@ class _TranscriptViewState extends State<TranscriptView>
                   if (vm.isLoading) return _buildLoadingIndicator();
                   if (vm.error != null) return _buildErrorView(vm.error!);
                   if (vm.speeches.isEmpty) return _buildEmptyView();
-                  final contentWidth = maxWidth + _minimapWidth;
+                  final contentWidth = maxWidth;
 
                   final transcriptContent = Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: contentWidth),
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: SelectionArea(
-                                child: _buildTranscriptList(vm),
-                              ),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            right: PartyScrubber.width - 8,
+                            child: SelectionArea(
+                              child: _buildTranscriptList(vm),
                             ),
-                            _buildMinimap(vm),
-                          ],
-                        ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            bottom: 8,
+                            right: 0,
+                            width: PartyScrubber.width,
+                            child: _buildScrubber(vm),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -681,6 +439,123 @@ class _TranscriptViewState extends State<TranscriptView>
     );
   }
 
+  // ─── Header ────────────────────────────────────────────────────────────────
+
+  PreferredSizeWidget _buildSearchBar(BuildContext context) {
+    final count = _searchController.text.trim().isEmpty
+        ? ''
+        : (_searchMatches.isEmpty
+            ? 'No matches'
+            : '${_currentMatchPosition + 1} of ${_searchMatches.length}');
+    return AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back),
+        tooltip: 'Close search',
+        onPressed: _closeSearch,
+      ),
+      title: TextField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        textInputAction: TextInputAction.search,
+        decoration: const InputDecoration(
+          hintText: 'Search this debate',
+          border: InputBorder.none,
+        ),
+        onChanged: _onSearchChanged,
+      ),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Center(
+            child: Text(count, style: Theme.of(context).textTheme.labelMedium),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.keyboard_arrow_up),
+          tooltip: 'Previous match',
+          onPressed: _searchMatches.isEmpty ? null : _goToPreviousMatch,
+        ),
+        IconButton(
+          icon: const Icon(Icons.keyboard_arrow_down),
+          tooltip: 'Next match',
+          onPressed: _searchMatches.isEmpty ? null : _goToNextMatch,
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _headerActions(TranscriptViewModel vm) => [
+        IconButton(
+          icon: const Icon(Icons.search),
+          tooltip: 'Search this debate',
+          onPressed: _openSearch,
+        ),
+        if (parliamentLiveSectionHasVideo(vm.primarySection)) ...[
+          if (_isPlayerOpen)
+            FutureBuilder<ParliamentLiveTarget>(
+              future: vm.parliamentLiveTarget(),
+              builder: (context, snapshot) {
+                final target = snapshot.data;
+                if (target == null) return const SizedBox.shrink();
+                return IconButton(
+                  icon: const Icon(Icons.open_in_new),
+                  tooltip: 'Open full player',
+                  onPressed: () => _openParliamentLiveUrl(
+                    target.launchUrl,
+                    title: 'Parliament Live: ${target.title}',
+                  ),
+                );
+              },
+            ),
+          IconButton(
+            icon: Icon(
+              _isPlayerOpen ? Icons.live_tv : Icons.live_tv_outlined,
+            ),
+            tooltip: _isPlayerOpen
+                ? 'Hide Parliament Live video'
+                : 'Show Parliament Live video',
+            onPressed: _togglePlayer,
+          ),
+        ],
+      ];
+
+  PreferredSizeWidget _buildTitleBar(
+    TranscriptViewModel vm,
+    ThemeData theme,
+    String title,
+  ) {
+    final tabs = vm.hasRelatedBill
+        ? UnderlineTabs(
+            labels: const ['Transcript', 'Bill'],
+            selected: _selectedPageIndex,
+            onSelected: (index) {
+              setState(() => _selectedPageIndex = index);
+              if (_pageController.hasClients) {
+                _pageController.animateToPage(
+                  index,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOut,
+                );
+              }
+            },
+          )
+        : null;
+    // PMQs has its title in the panel at the top of the list, so the bar
+    // only repeats it once that has scrolled away.
+    if (vm.isPmqs && !_scrolled) {
+      return AppBar(
+        backgroundColor: pmqsPanelColor(theme),
+        actions: _headerActions(vm),
+        bottom: tabs,
+      );
+    }
+    return ScreenAppBar(
+      title: title,
+      actions: _headerActions(vm),
+      bottom: tabs,
+    );
+  }
+
   // ─── Loading / error / empty states ────────────────────────────────────────
 
   Widget _buildLoadingIndicator() {
@@ -716,10 +591,10 @@ class _TranscriptViewState extends State<TranscriptView>
             const SizedBox(height: 8),
             Text(error, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: _vm.loadSpeeches,
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: const Text('Try again'),
             ),
           ],
         ),
@@ -756,6 +631,9 @@ class _TranscriptViewState extends State<TranscriptView>
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: ScrollablePositionedList.builder(
+        // "Read the exchange" starts where PMQs does, past any questions
+        // filed under the same debate before it.
+        initialScrollIndex: _initialIndex(vm),
         itemCount: vm.speeches.length + _speechListStartIndex,
         itemScrollController: _scrollController,
         itemPositionsListener: _positionsListener,
@@ -763,6 +641,7 @@ class _TranscriptViewState extends State<TranscriptView>
           if (index == 0) {
             return _buildDebateInfoHeader(vm);
           }
+
 
           final speechIndex = index - _speechListStartIndex;
           final speech = vm.speeches[speechIndex];
@@ -773,7 +652,7 @@ class _TranscriptViewState extends State<TranscriptView>
               _searchMatches.isNotEmpty &&
               speechIndex == _searchMatches[_currentMatchPosition];
           final isFocused = speechIndex == _focusedSpeechIndex;
-          return AnimatedContainer(
+          final row = AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             color:
                 isCurrentMatch || isFocused
@@ -801,47 +680,84 @@ class _TranscriptViewState extends State<TranscriptView>
                           ? () => _openMemberProfile(context, member)
                           : null,
                   searchQuery: _searchQuery,
+                  lords: _isLords(vm),
+                  onSeeVotes: (number) => _openDivision(vm, number),
                 ),
               ),
             ),
+          );
+          if (index != _panelItem(vm)) return row;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [_buildPmqsPanel(vm), row],
           );
         },
       ),
     );
   }
 
-  /// Small informational line at the very top of the debate (scrolls away with
-  /// the content) showing when the House met and when this debate begins —
-  /// previously shown inside the video tray.
+  /// List item carrying the PMQs panel: the top, unless other questions are
+  /// filed before PMQs, when it sits just above its first speech.
+  int _panelItem(TranscriptViewModel vm) {
+    final start = vm.pmqsStartIndex;
+    return start == null || start == 0 ? 0 : start + _speechListStartIndex;
+  }
+
+  int _initialIndex(TranscriptViewModel vm) =>
+      widget.initialSpeechId != null ? 0 : _panelItem(vm);
+
+  static bool _isLords(TranscriptViewModel vm) {
+    final house = vm.primaryHouse?.toLowerCase() ?? '';
+    return house == 'lords' || house == 'grand committee';
+  }
+
+  void _openDivision(TranscriptViewModel vm, int number) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => DivisionView(
+              lords: _isLords(vm),
+              date: widget.date,
+              number: number,
+            ),
+      ),
+    );
+  }
+
+  Widget _buildPmqsPanel(TranscriptViewModel vm) {
+    final floor = vm.pmqsFloor;
+    return PmqsHeader(
+      primeMinister: floor.isNotEmpty && floor.first.isPrimeMinister
+          ? floor.first
+          : null,
+      date: widget.date,
+    );
+  }
+
+  /// The top of the list: the PMQs panel where it applies, then one line
+  /// saying when the House met and when this debate began.
   Widget _buildDebateInfoHeader(TranscriptViewModel vm) {
     final theme = Theme.of(context);
-    final metTime = vm.sittingStartTimeLabel;
-    final debateTitle = (vm.primaryDebateTitle ?? '').trim();
-    final debateStartLabel =
-        vm.parliamentLiveStartLabelForDebateTitle(debateTitle);
-    final showDebateStart =
-        debateStartLabel != null && debateStartLabel != metTime;
-    if (metTime == null && !showDebateStart) return const SizedBox.shrink();
-    final style = theme.textTheme.labelMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    final canJumpToVideo =
-        !_isPlayerOpen && parliamentLiveSectionHasVideo(vm.primarySection);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (metTime != null) Text('House met at $metTime', style: style),
-          if (showDebateStart)
-            _DebateStartNotch(
-              label: debateStartLabel,
-              onTap: canJumpToVideo ? _togglePlayer : null,
-            ),
-        ],
-      ),
+    final met = vm.sittingStartTimeLabel;
+    final start = vm.debateStartTimeLabel;
+    final times = <String>[
+      if (met != null) '${vm.metBody} met $met',
+      if (start != null && start != met)
+        '${met == null ? 'Debate' : 'debate'} starts $start',
+    ];
+    final line = times.isEmpty
+        ? '${_shortDate()}.'
+        : '${_shortDate()}. ${times.join(', ')}.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (vm.isPmqs && _panelItem(vm) == 0) _buildPmqsPanel(vm),
+        Container(
+          color: theme.colorScheme.surfaceContainer,
+          padding: const EdgeInsets.fromLTRB(16, 9, 10, 9),
+          child: Text(line, style: theme.textTheme.bodySmall),
+        ),
+      ],
     );
   }
 
@@ -885,7 +801,7 @@ class _TranscriptViewState extends State<TranscriptView>
           clipBehavior: Clip.antiAlias,
           color: theme.colorScheme.surface,
           shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(8)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(8),
@@ -908,7 +824,7 @@ class _TranscriptViewState extends State<TranscriptView>
                     child: FilledButton.icon(
                       onPressed: () => _openParliamentLiveUrl(
                         target.launchUrl,
-                        title: 'Parliament Live · ${target.title}',
+                        title: 'Parliament Live: ${target.title}',
                       ),
                       icon: const Icon(Icons.play_circle_outline),
                       label: Text(
@@ -936,87 +852,60 @@ class _TranscriptViewState extends State<TranscriptView>
         segments[1].toLowerCase() == 'index';
   }
 
-  // ─── Minimap ────────────────────────────────────────────────────────────────
+  // ─── Scrubber ───────────────────────────────────────────────────────────────
 
-  /// Vertical strip on the right edge with one party-coloured segment per
-  /// speech, sized in proportion to the speech's text length. Acts as a
-  /// zoomed-out colour preview of the transcript. Its own scroll position is
-  /// driven by the main list, producing parallax: a long speech in the main
-  /// view advances the minimap by only a few pixels.
-  Widget _buildMinimap(TranscriptViewModel vm) {
+  Widget _buildScrubber(TranscriptViewModel vm) {
     final theme = Theme.of(context);
-    final colors = <Color>[
-      for (final s in vm.speeches)
-        _minimapColor(s, vm.memberForSpeech(s), theme),
-    ];
-
-    // Recompute cumulative offsets whenever the speech count changes.
-    if (_segmentOffsets.length != vm.speeches.length + 1) {
-      final offsets = <double>[0.0];
-      var sum = 0.0;
-      for (final s in vm.speeches) {
-        sum += _segmentHeightFor(s);
-        offsets.add(sum);
-      }
-      _segmentOffsets = offsets;
-      _totalSegmentHeight = sum;
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(color: theme.dividerColor, width: 0.5),
-        ),
-      ),
-      child: SizedBox(
-        width: _minimapWidth,
-        child: ClipRect(
-          child: ScrollConfiguration(
-            behavior:
-                ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: SingleChildScrollView(
-              controller: _minimapController,
-              physics: const NeverScrollableScrollPhysics(),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) {
-                  final index = _segmentIndexForY(details.localPosition.dy);
-                  _jumpToIndex(index);
-                },
-                child: CustomPaint(
-                  size: Size(_minimapWidth, _totalSegmentHeight),
-                  painter: _MinimapPainter(
-                    colors: colors,
-                    offsets: _segmentOffsets,
-                    gap: _segmentGap,
-                    width: _minimapWidth,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return PartyScrubber(
+      colors: [
+        for (final s in vm.speeches)
+          _scrubberColor(s, vm.memberForSpeech(s), theme),
+      ],
+      // Longer speeches take more of the bar, within limits.
+      weights: [
+        for (final s in vm.speeches)
+          s.speechText.length.clamp(120, 4000).toDouble(),
+      ],
+      current: _topSpeech,
+      labelFor: (index) {
+        final speech = vm.speeches[index];
+        final name = speech.isDivision
+            ? 'Vote'
+            : (speech.hasNamedSpeaker
+                ? speakerIdentityFor(speech, vm.memberForSpeech(speech)).name
+                : vm.primaryDebateTitle ?? '');
+        final time = vm.estimatedTimeForSpeechIndex(index);
+        return time == null ? name : '$name, $time';
+      },
+      onScrub: (index) {
+        if (_scrollController.isAttached) {
+          _scrollController.jumpTo(index: index + _speechListStartIndex);
+        }
+      },
     );
   }
 
-  static Color _minimapColor(Speech speech, Member? member, ThemeData theme) {
+  static Color _scrubberColor(Speech speech, Member? member, ThemeData theme) {
     if (speech.isPrayers || speech.isEventTag) {
       return theme.colorScheme.outlineVariant;
     }
     if (speech.isDivision) {
-      return theme.colorScheme.tertiary;
+      return theme.colorScheme.onSurface;
     }
-    final partyKey = member?.partyAbbreviation.isNotEmpty == true
-        ? member!.partyAbbreviation
-        : (member?.party.isNotEmpty == true ? member!.party : '');
+    // The party Hansard printed that day, as on the speaker's row.
+    final printed = speakerIdentityFor(speech, member).partyFromAttribution;
+    final partyKey = printed.isNotEmpty
+        ? printed
+        : (member?.partyAbbreviation.isNotEmpty == true
+            ? member!.partyAbbreviation
+            : (member?.party ?? ''));
     if (partyKey.isNotEmpty) {
       return party_util.partyColor(
         partyKey,
         fallback: theme.colorScheme.outline,
       );
     }
-    return theme.colorScheme.outlineVariant.withValues(alpha: 0.6);
+    return theme.colorScheme.outlineVariant;
   }
 
   void _showSpeechActions(Speech speech, Member? member, int speechIndex) {
@@ -1069,7 +958,7 @@ class _TranscriptViewState extends State<TranscriptView>
     await _openParliamentLiveUrl(
       target.launchUrl,
       title: target.hasDirectEvent
-          ? 'Parliament Live · ${target.title}'
+          ? 'Parliament Live: ${target.title}'
           : 'Parliament Live search',
     );
   }
@@ -1077,65 +966,6 @@ class _TranscriptViewState extends State<TranscriptView>
   void _openMemberProfile(BuildContext context, Member member) {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => MemberView(member: member)),
-    );
-  }
-
-  static Color? _houseColor(String? house) {
-    if (house == null) return null;
-    final h = house.toLowerCase();
-    if (h.contains('lords') || h.contains('grand committee')) {
-      return HouseColors.lords;
-    }
-    if (h.contains('commons') || h.contains('westminster hall')) {
-      return HouseColors.commons;
-    }
-    if (h.contains('&')) return HouseColors.mixed;
-    // Committee rooms — use a neutral dark teal.
-    return HouseColors.committee;
-  }
-}
-
-/// A small pill-shaped marker — a "notch" — showing the debate's start time.
-/// Tappable to jump straight to the Parliament Live video when one is
-/// available and not already open.
-class _DebateStartNotch extends StatelessWidget {
-  final String label;
-  final VoidCallback? onTap;
-
-  const _DebateStartNotch({required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color: colors.secondaryContainer,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 3, 10, 3),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.play_circle_fill,
-                size: 14,
-                color: colors.onSecondaryContainer,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                'Debate starts at $label',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSecondaryContainer,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1283,51 +1113,5 @@ class _ParliamentLiveInlinePlayerState
         ),
       ),
     );
-  }
-}
-
-class _MinimapPainter extends CustomPainter {
-  final List<Color> colors;
-
-  /// Cumulative segment offsets; length == colors.length + 1.
-  final List<double> offsets;
-  final double gap;
-  final double width;
-
-  _MinimapPainter({
-    required this.colors,
-    required this.offsets,
-    required this.gap,
-    required this.width,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final barLeft = width * 0.18;
-    final barWidth = width * 0.64;
-
-    final segmentPaint = Paint();
-    final radius = Radius.circular(barWidth * 0.25);
-    for (int i = 0; i < colors.length; i++) {
-      segmentPaint.color = colors[i];
-      final y = offsets[i];
-      final h = offsets[i + 1] - offsets[i] - gap;
-      if (h <= 0) continue;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(barLeft, y, barWidth, h),
-          radius,
-        ),
-        segmentPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MinimapPainter old) {
-    return !identical(colors, old.colors) ||
-        !identical(offsets, old.offsets) ||
-        gap != old.gap ||
-        width != old.width;
   }
 }

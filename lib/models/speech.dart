@@ -199,7 +199,9 @@ class Speech {
   /// Format from the API: `index|time|ayes|noes|description|result||...`
   bool get isDivision {
     final t = speechText.trim();
-    return RegExp(r'^\d+\|\d{1,2}:\d{2}').hasMatch(t);
+    // Deferred divisions have no time and print "0" in its place.
+    return RegExp(r'^\d+\|(\d{1,2}:\d{2}|0)\|\d+\|\d+\|').hasMatch(t) ||
+        RegExp(r'^\d+\|\d{1,2}:\d{2}').hasMatch(t);
   }
 
   bool get hasNamedSpeaker {

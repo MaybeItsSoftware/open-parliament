@@ -131,6 +131,11 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Unpack portrait cutouts
+        run: bash scripts/unpack-cutouts.sh
+        env:
+          CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
+
       - name: Write .env for release build
         run: |
           mkdir -p assets/env
@@ -198,6 +203,11 @@ jobs:
 
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Unpack portrait cutouts
+        run: bash scripts/unpack-cutouts.sh
+        env:
+          CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
 
       - name: Write .env for release build
         run: |
