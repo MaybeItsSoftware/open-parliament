@@ -1,0 +1,80 @@
+name: iOS simulator check
+
+# Builds the iOS app with the release toolchain (Xcode 27) and launches it in a
+# simulator. No signing, no upload. Analyze and unit tests can't see a Pods
+# failure or an app that dies at launch under the iOS 27 SDK.
+on:
+  pull_request:
+    branches: [main]
+    paths: [ios/**, pubspec.yaml, pubspec.lock, .github/workflows/ios-check.yml, .github/workflows/deploy.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch:
+    name: Build and launch
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Require the iOS 27 SDK (ITMS-90725)
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "$(xcodebuild -version | head -1), iOS SDK $sdk"
+          if [ "${sdk%%.*}" -lt 27 ]; then
+            echo "::error::iOS SDK $sdk is older than 27; App Store Connect rejects it from April 2027 (ITMS-90725). Use runs-on: xcode-27."
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Unpack portrait cutouts
+        run: bash scripts/unpack-cutouts.sh
+        env:
+          CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
+
+      - name: Empty .env (no crash reporting from a test build)
+        run: mkdir -p assets/env && echo "SENTRY_DSN=" > assets/env/.env
+
+      - name: Build
+        run: flutter build ios --simulator --debug
+
+      - name: Launch in a simulator
+        run: |
+          app=build/ios/iphonesimulator/Runner.app
+          id=uk.co.maybeitssoftware.openparliament
+          echo "Built with $(plutil -extract DTSDKName raw "$app/Info.plist")"
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-27")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" "$id"
+          sleep 45
+          xcrun simctl io "$device" screenshot launch.png
+          xcrun simctl spawn "$device" launchctl list | grep "$id" | awk '$1 != "-"' | grep -q . \
+            || { echo "::error::The app is not running 45 seconds after launch."; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-check
+          path: launch.png
+          retention-days: 7
