@@ -7,6 +7,10 @@ class Speech {
   /// Hansard's public id for this contribution, used to link to it. Empty on
   /// rows cached before it was stored.
   final String externalId;
+
+  /// A question's reference number, which Hansard prints beside it. Empty when
+  /// there is none; `null` on rows cached before it was stored.
+  final String? uin;
   final String debateId;
   final String debateTitle;
 
@@ -46,6 +50,7 @@ class Speech {
   const Speech({
     required this.id,
     this.externalId = '',
+    this.uin,
     required this.debateId,
     required this.debateTitle,
     this.rootDebateId,
@@ -67,6 +72,7 @@ class Speech {
   Speech attributedAs(Speech speaker, {required bool isContinuation}) => Speech(
         id: id,
         externalId: externalId,
+        uin: uin,
         debateId: debateId,
         debateTitle: debateTitle,
         rootDebateId: rootDebateId,
@@ -85,6 +91,7 @@ class Speech {
   Speech withText(String text, {required String hrsTag}) => Speech(
         id: id,
         externalId: externalId,
+        uin: uin,
         debateId: debateId,
         debateTitle: debateTitle,
         rootDebateId: rootDebateId,
@@ -100,6 +107,7 @@ class Speech {
   Speech asQuotedText({String from = ''}) => Speech(
         id: id,
         externalId: externalId,
+        uin: uin,
         debateId: debateId,
         debateTitle: debateTitle,
         rootDebateId: rootDebateId,
@@ -150,6 +158,7 @@ class Speech {
           _asString(json['id']) ??
           '${debateId}_$orderIndex',
       externalId: _asString(json['ExternalId']) ?? '',
+      uin: _asString(json['UIN']) ?? '',
       debateId: debateId,
       debateTitle: debateTitle,
       rootDebateId: rootDebateId,
@@ -169,6 +178,7 @@ class Speech {
     return Speech(
       id: (row['id'] as String?) ?? '',
       externalId: (row['external_id'] as String?) ?? '',
+      uin: row['uin'] as String?,
       debateId: (row['debate_id'] as String?) ?? '',
       debateTitle: (row['debate_title'] as String?) ?? '',
       rootDebateId: row['root_debate_id'] as String?,
@@ -187,6 +197,7 @@ class Speech {
   Map<String, dynamic> toDb() => {
         'id': id,
         'external_id': externalId,
+        'uin': uin,
         'debate_id': debateId,
         'debate_title': debateTitle,
         'root_debate_id': rootDebateId,

@@ -138,7 +138,7 @@ packages:
     source: hosted
     version: "3.0.7"
   dart_earcut:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dart_earcut
       sha256: e485001bfc05dcbc437d7bfb666316182e3522d4c3f9668048e004d0eb2ce43b
@@ -696,7 +696,7 @@ packages:
     source: hosted
     version: "10.1.4"
   share_plus_platform_interface:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: share_plus_platform_interface
       sha256: cc012a23fc2d479854e6c80150696c4a5f5bb62cb89af4de1c505cf78d0a5d0b

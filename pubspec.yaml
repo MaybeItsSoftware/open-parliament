@@ -46,6 +46,8 @@ dependencies:
 
   # Constituency map on member profile page
   flutter_map: ^7.0.0
+  # Triangulates the map's boundary fills (also used by flutter_map itself).
+  dart_earcut: ^1.1.0
   latlong2: ^0.9.0
   # Open external URLs (e.g. parliamentlive.tv) in the system browser
   url_launcher: ^6.3.0
@@ -62,6 +64,7 @@ dependencies:
 
 dev_dependencies:
   webview_flutter_platform_interface: ^2.13.0
+  share_plus_platform_interface: ^5.0.0
   sentry_dart_plugin: ^3.4.0
   flutter_test:
     sdk: flutter
@@ -80,6 +83,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/boundaries/
     - assets/env/
     - assets/branding/icon.png
     - assets/cutouts/

@@ -148,7 +148,9 @@ class MapCredit extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         child: Text(
-          'OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors',
+          'OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors\n'
+          'Boundaries: ONS, OGL v3. Contains OS data © Crown copyright',
+          textAlign: TextAlign.right,
           style: TextStyle(fontSize: 9, color: Color(0xFF333333)),
         ),
       ),

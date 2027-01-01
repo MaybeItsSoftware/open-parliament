@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -11,9 +14,16 @@ import '../models/member.dart';
 import '../models/saved_speech.dart';
 import '../models/speech.dart';
 import '../services/parliamentary_data_service.dart';
+import '../services/saved_speeches_service.dart';
 import '../utils/parliament_live.dart';
 import '../utils/party_colors.dart' as party_util;
+import '../utils/questions.dart';
+import '../utils/quote_image.dart';
+import '../utils/reader_extents.dart';
+import '../utils/reader_highlights.dart';
+import '../utils/reader_sections.dart';
 import '../utils/speaker_identity.dart';
+import '../utils/speech_share.dart';
 import '../utils/speech_turn.dart';
 import '../utils/webview_background.dart';
 import '../utils/webview_media_guard.dart';
@@ -23,11 +33,13 @@ import '../widgets/common/screen_app_bar.dart';
 import '../widgets/common/underline_tabs.dart';
 import '../widgets/party_scrubber.dart';
 import '../widgets/pmqs.dart';
+import '../widgets/reader_selection.dart';
 import '../widgets/speech_actions_sheet.dart';
 import '../widgets/speech_block.dart';
 import 'bill_view.dart';
 import 'division_view.dart';
 import 'member_view.dart';
+import 'quote_image_view.dart';
 
 /// Displays the verbatim transcript for a single Parliamentary sitting day.
 ///
@@ -39,8 +51,8 @@ import 'member_view.dart';
 ///    through the use of `const` constructors and `RepaintBoundary`.
 ///
 /// Navigation:
-///  - [PartyScrubber] down the right edge shows the whole debate by party;
-///    tap or drag it to jump.
+///  - [PartyScrubber] down the right edge is the debate in miniature by party;
+///    it follows the page, scrolls on its own to look ahead, and a tap jumps.
 ///  - PMQs opens on [PmqsOpener] unless a particular speech was asked for.
 class TranscriptView extends StatefulWidget {
   final String date;
@@ -78,11 +90,20 @@ class _TranscriptViewState extends State<TranscriptView>
   int? _focusedSpeechIndex;
   Timer? _focusTimer;
   final ItemScrollController _scrollController = ItemScrollController();
+  final ReaderSelection _selection = ReaderSelection();
   final ItemPositionsListener _positionsListener =
       ItemPositionsListener.create();
 
-  /// Speech at the top of the list, for the scrubber handle.
-  final ValueNotifier<int> _topSpeech = ValueNotifier(0);
+  // The scrollbar: what is on screen, whether it is moving, and how tall each
+  // row of the list is.
+  final ValueNotifier<ScrubView> _scrubView =
+      ValueNotifier((top: 0, bottom: 0));
+  final ValueNotifier<bool> _scrolling = ValueNotifier(false);
+  final ValueNotifier<int> _pageScrolls = ValueNotifier(0);
+  Timer? _scrollingTimer;
+  ReaderExtents _extents = ReaderExtents(const []);
+  Object? _extentsFor;
+  double _viewportHeight = 0;
 
   /// Set once "Read the exchange" is chosen on the PMQs opener.
   bool _readingPmqs = false;
@@ -148,7 +169,10 @@ class _TranscriptViewState extends State<TranscriptView>
     _vm.removeListener(_scrollToInitialSpeech);
     _focusTimer?.cancel();
     _trayController.dispose();
-    _topSpeech.dispose();
+    _scrubView.dispose();
+    _scrollingTimer?.cancel();
+    _scrolling.dispose();
+    _pageScrolls.dispose();
     _pageController.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -176,7 +200,97 @@ class _TranscriptViewState extends State<TranscriptView>
       setState(() => _scrolled = scrolled);
     }
 
-    _topSpeech.value = (topItem.index - _speechListStartIndex).clamp(0, 1 << 30);
+    _measureRows(positions, topItem);
+  }
+
+  /// Records the heights of the rows now built, and which are on screen.
+  void _measureRows(Iterable<ItemPosition> positions, ItemPosition top) {
+    final viewport = _viewportHeight;
+    if (viewport <= 0 || top.index >= _extents.length) return;
+    var last = top;
+    for (final p in positions) {
+      _extents.measure(
+        p.index,
+        (p.itemTrailingEdge - p.itemLeadingEdge) * viewport,
+      );
+      if (p.itemLeadingEdge < 1 && p.index > last.index) last = p;
+    }
+    // How far down row [p] the screen's edge at [edge] falls.
+    double at(ItemPosition p, double edge) {
+      final size = p.itemTrailingEdge - p.itemLeadingEdge;
+      final into =
+          size <= 0 ? 0.0 : ((edge - p.itemLeadingEdge) / size).clamp(0.0, 1.0);
+      return p.index + into;
+    }
+
+    _scrubView.value = (top: at(top, 0), bottom: at(last, 1));
+  }
+
+  /// Puts the top of the screen at row position [position].
+  void _scrubTo(double position) {
+    final viewport = _viewportHeight;
+    if (!_scrollController.isAttached || viewport <= 0) return;
+    final index = math.min(position.floor(), _extents.length - 1);
+    if (index < 0) return;
+    final starts = _extents.starts;
+    final into = (position - index) * (starts[index + 1] - starts[index]);
+    _scrollController.jumpTo(index: index, alignment: -into / viewport);
+    _closeGapAtFoot();
+  }
+
+  void _jumpToRow(int row) => _scrubTo(row.toDouble());
+
+  /// A jump near the end can leave a gap under the last row; close it.
+  void _closeGapAtFoot() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.isAttached) return;
+      for (final p in _positionsListener.itemPositions.value) {
+        if (p.index == _extents.length - 1 &&
+            p.itemTrailingEdge < 0.999 &&
+            _extents.total > _viewportHeight) {
+          _scrollController.jumpTo(
+            index: p.index,
+            alignment: p.itemLeadingEdge + 1 - p.itemTrailingEdge,
+          );
+        }
+      }
+    });
+  }
+
+  /// Keeps the scrollbar grown while the page moves, and for a moment after.
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollStartNotification) _pageScrolls.value++;
+    // A jump from the bar itself reports a start and an end at once, which the
+    // timer rides over.
+    if (notification is ScrollStartNotification ||
+        notification is ScrollUpdateNotification) {
+      _scrollingTimer?.cancel();
+      _scrolling.value = true;
+    } else if (notification is ScrollEndNotification) {
+      _scrollingTimer?.cancel();
+      _scrollingTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted) _scrolling.value = false;
+      });
+    }
+    return false;
+  }
+
+  /// A starting guess at each row's height, before it has been laid out.
+  List<double> _estimateRows(TranscriptViewModel vm, double width) {
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final perLine = math.max(20.0, (width - 40) / (7.6 * scale));
+    final line = 25.0 * scale;
+    return [
+      // The debate's header row.
+      120,
+      for (final s in vm.speeches)
+        if (s.isDivision)
+          180
+        else
+          (s.speechText.length / perLine).ceil() * line +
+              (s.isContinuation || !s.hasNamedSpeaker ? 16 : 72),
+    ];
   }
 
   void _scrollToInitialSpeech() {
@@ -386,9 +500,19 @@ class _TranscriptViewState extends State<TranscriptView>
                       child: Stack(
                         children: [
                           Positioned.fill(
-                            right: PartyScrubber.width - 8,
-                            child: SelectionArea(
-                              child: _buildTranscriptList(vm),
+                            // The touch area overlaps the text's own margin.
+                            right: PartyScrubber.width - 16,
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                _layOutScrubber(vm, box.biggest);
+                                return NotificationListener<ScrollNotification>(
+                                  onNotification: _onScroll,
+                                  child: SelectionArea(
+                                    contextMenuBuilder: _selectionToolbar,
+                                    child: _buildTranscriptList(vm),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                           Positioned(
@@ -659,6 +783,7 @@ class _TranscriptViewState extends State<TranscriptView>
               _searchMatches.isNotEmpty &&
               speechIndex == _searchMatches[_currentMatchPosition];
           final isFocused = speechIndex == _focusedSpeechIndex;
+          final place = _questionRows(vm)[speechIndex];
           final row = AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             color:
@@ -672,39 +797,102 @@ class _TranscriptViewState extends State<TranscriptView>
                         ).colorScheme.secondary.withValues(alpha: 0.10)
                         : null),
             child: RepaintBoundary(
-              child: GestureDetector(
-                behavior: HitTestBehavior.deferToChild,
-                onLongPress:
-                    speech.speechText.trim().isEmpty
+              child: SelectableRow(
+                selection: _selection,
+                row: speechIndex,
+                child: _marked(
+                  speech,
+                  SpeechBlock(
+                    speech: speech,
+                    isQuestion: place.role == QuestionRole.question,
+                    member: member,
+                    timeLabel: timeLabel,
+                    onMemberTap: member != null
+                        ? () => _openMemberProfile(context, member)
+                        : null,
+                    searchQuery: _searchQuery,
+                    lords: _isLords(vm),
+                    onSeeVotes: (number) => _openDivision(vm, number),
+                    onMore: speech.speechText.trim().isEmpty
                         ? null
-                        : () => _showSpeechActions(speech, member, speechIndex),
-                child: SpeechBlock(
-                  speech: speech,
-                  member: member,
-                  timeLabel: timeLabel,
-                  onMemberTap:
-                      member != null
-                          ? () => _openMemberProfile(context, member)
-                          : null,
-                  searchQuery: _searchQuery,
-                  lords: _isLords(vm),
-                  onSeeVotes: (number) => _openDivision(vm, number),
-                  opensQuote: speech.isQuotedText &&
-                      (speechIndex == 0 ||
-                          !vm.speeches[speechIndex - 1].isQuotedText),
-                  continuesBelow: speechIndex + 1 < vm.speeches.length &&
-                      vm.speeches[speechIndex + 1].isContinuation,
+                        : () =>
+                            _showSpeechActions(speech, member, speechIndex),
+                    opensQuote: speech.isQuotedText &&
+                        (speechIndex == 0 ||
+                            !vm.speeches[speechIndex - 1].isQuotedText),
+                    continuesBelow: speechIndex + 1 < vm.speeches.length &&
+                        vm.speeches[speechIndex + 1].isContinuation,
+                  ),
                 ),
               ),
             ),
           );
-          if (index != _panelItem(vm)) return row;
+          final placed = _inExchange(place, row);
+          if (index != _panelItem(vm)) return placed;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_buildPmqsPanel(vm), row],
+            children: [_buildPmqsPanel(vm), placed],
           );
         },
       ),
+    );
+  }
+
+  List<QuestionRow> _questionCache = const [];
+  Object? _questionCacheFor;
+
+  /// Where each speech stands in question time, worked out once per list.
+  List<QuestionRow> _questionRows(TranscriptViewModel vm) {
+    final speeches = vm.speeches;
+    final key = (
+      speeches.length,
+      speeches.firstOrNull?.id,
+      speeches.lastOrNull?.id,
+    );
+    if (key != _questionCacheFor) {
+      _questionCacheFor = key;
+      _questionCache = questionRows(speeches);
+    }
+    return _questionCache;
+  }
+
+  /// Sets [row] in its exchange: the subject's name above its first row, and
+  /// a line down the side of the answers that ties them to the question.
+  Widget _inExchange(QuestionRow place, Widget row) {
+    final theme = Theme.of(context);
+    var child = row;
+    if (place.role == QuestionRole.reply) {
+      child = Container(
+        margin: const EdgeInsets.only(left: 14),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              width: 3,
+              color: theme.colorScheme.outlineVariant,
+            ),
+          ),
+        ),
+        child: row,
+      );
+    }
+    final heading = place.heading;
+    if (heading == null) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
+          child: Semantics(
+            header: true,
+            child: Text(
+              heading,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        child,
+      ],
     );
   }
 
@@ -868,34 +1056,67 @@ class _TranscriptViewState extends State<TranscriptView>
 
   // ─── Scrubber ───────────────────────────────────────────────────────────────
 
+  void _layOutScrubber(TranscriptViewModel vm, Size size) {
+    _viewportHeight = size.height;
+    final key = (
+      vm.speeches.length,
+      vm.speeches.firstOrNull?.id,
+      vm.speeches.lastOrNull?.id,
+      size.width,
+    );
+    if (key == _extentsFor) return;
+    _extentsFor = key;
+    _extents = ReaderExtents(_estimateRows(vm, size.width));
+    // The bar is beside the list, and was built before this was known.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   Widget _buildScrubber(TranscriptViewModel vm) {
     final theme = Theme.of(context);
-    return PartyScrubber(
-      colors: [
-        for (final s in vm.speeches)
-          _scrubberColor(s, vm.memberForSpeech(s), theme),
-      ],
-      // Longer speeches take more of the bar, within limits.
-      weights: [
-        for (final s in vm.speeches)
-          s.speechText.length.clamp(120, 4000).toDouble(),
-      ],
-      current: _topSpeech,
-      labelFor: (index) {
-        final speech = vm.speeches[index];
-        final name = speech.isDivision
-            ? 'Vote'
-            : (speech.hasNamedSpeaker
-                ? speakerIdentityFor(speech, vm.memberForSpeech(speech)).name
-                : vm.primaryDebateTitle ?? '');
-        final time = vm.estimatedTimeForSpeechIndex(index);
-        return time == null ? name : '$name, $time';
-      },
-      onScrub: (index) {
-        if (_scrollController.isAttached) {
-          _scrollController.jumpTo(index: index + _speechListStartIndex);
-        }
-      },
+    String nameOf(Speech speech) => speech.hasNamedSpeaker
+        ? speakerIdentityFor(speech, vm.memberForSpeech(speech)).name
+        : '';
+    // Worked out when the debate changes, not on every frame of a scroll.
+    final colors = [
+      Colors.transparent,
+      for (final s in vm.speeches)
+        _scrubberColor(s, vm.memberForSpeech(s), theme),
+    ];
+    final sections = readerSections(
+      vm.speeches,
+      nameOf: nameOf,
+      fallbackTitle: vm.primaryDebateTitle ?? '',
+      firstRow: _speechListStartIndex,
+    );
+    String detailFor(int row) {
+      final index =
+          (row - _speechListStartIndex).clamp(0, vm.speeches.length - 1);
+      final speech = vm.speeches[index];
+      final time = vm.estimatedTimeForSpeechIndex(index);
+      return [
+        if (nameOf(speech).isNotEmpty) nameOf(speech),
+        if (time != null) time,
+      ].join(', ');
+    }
+
+    // Rebuilt as rows are measured, so the stretches stay to scale.
+    return ValueListenableBuilder<ScrubView>(
+      valueListenable: _scrubView,
+      builder: (context, _, _) => PartyScrubber(
+        colors: colors,
+        starts: _extents.length == colors.length
+            ? _extents.starts
+            : [for (var i = 0; i <= colors.length; i++) i.toDouble()],
+        sections: sections,
+        view: _scrubView,
+        scrolling: _scrolling,
+        pageScrolls: _pageScrolls,
+        detailFor: detailFor,
+        onScrub: _scrubTo,
+        onJump: _jumpToRow,
+      ),
     );
   }
 
@@ -922,41 +1143,192 @@ class _TranscriptViewState extends State<TranscriptView>
     return theme.colorScheme.outlineVariant;
   }
 
+  /// Words from the speech at [index], saved or sent under [id].
+  SavedSpeech _snapshot(int index, String id, String text) {
+    final speech = _vm.speeches[index];
+    final speaker = speakerIdentityFor(speech, _vm.memberForSpeech(speech));
+    final rows = speechRows(_vm.speeches, index);
+    return SavedSpeech(
+      speechId: id,
+      date: widget.date,
+      displayDate: widget.displayDate,
+      debateId: speech.debateId,
+      debateTitle: speech.debateTitle,
+      speakerName: speech.quotedFrom.isEmpty
+          ? speaker.name
+          : '${speech.quotedFrom}, words from the Commons repeated in the '
+              'Lords',
+      speechText: text,
+      savedAt: DateTime.now(),
+      sourceUrl: _vm.hansardUrlFor(_vm.speeches[rows.first]),
+    );
+  }
+
   void _showSpeechActions(Speech speech, Member? member, int speechIndex) {
-    final speaker = speakerIdentityFor(speech, member);
     final clockLabel =
         parliamentLiveSectionHasVideo(_vm.primarySection)
             ? _vm.parliamentLiveClockLabelForSpeechIndex(speechIndex)
             : null;
     final rows = speechRows(_vm.speeches, speechIndex);
-    SavedSpeech snapshot(String id, String text) => SavedSpeech(
-          speechId: id,
-          date: widget.date,
-          displayDate: widget.displayDate,
-          debateId: speech.debateId,
-          debateTitle: speech.debateTitle,
-          speakerName: speech.quotedFrom.isEmpty
-              ? speaker.name
-              : '${speech.quotedFrom}, words from the Commons repeated in the '
-                  'Lords',
-          speechText: text,
-          savedAt: DateTime.now(),
-          sourceUrl: _vm.hansardUrlFor(_vm.speeches[rows.first]),
-        );
     showSpeechActionsSheet(
       context,
+      // Sections are highlighted by selecting them where they are.
+      canHighlight: false,
       onWatchFromHere:
           clockLabel == null ? null : () => _watchSpeechFrom(speechIndex),
       watchFromHereLabel:
           clockLabel == null ? null : 'Parliament Live from about $clockLabel',
-      speech: snapshot(
+      speech: _snapshot(
+        speechIndex,
         _vm.speeches[rows.first].id,
         rows.map((i) => _vm.speeches[i].speechText.trim()).join('\n\n'),
       ),
-      paragraph: rows.length == 1
-          ? null
-          : snapshot('${speech.id}#p', speech.speechText.trim()),
     );
+  }
+
+  // ─── Highlighting ───────────────────────────────────────────────────────────
+
+  /// Shows the parts of [speech] already saved.
+  Widget _marked(Speech speech, Widget child) => Selector<SavedSpeechesService?,
+          String>(
+        selector: (_, saved) => saved == null
+            ? ''
+            : savedRanges(saved.saved, speech.id, speech.speechText)
+                .map((r) => '${r.start}-${r.end}')
+                .join(','),
+        builder: (_, ranges, child) => SavedMarks(
+          text: speech.speechText,
+          ranges: [
+            for (final range in ranges.split(',').where((r) => r.isNotEmpty))
+              TextRange(
+                start: int.parse(range.split('-').first),
+                end: int.parse(range.split('-').last),
+              ),
+          ],
+          child: child!,
+        ),
+        child: child,
+      );
+
+  /// The selected words, a part for each row they run through.
+  List<SavedSpeech> _highlightedParts() {
+    final parts = <SavedSpeech>[];
+    for (final (:row, :text, :start) in _selection.selected) {
+      if (row >= _vm.speeches.length) continue;
+      final speech = _vm.speeches[row];
+      final full = speech.speechText;
+      final range = locateSelection(full, text, start);
+      final words = range == null
+          ? text.trim()
+          : excerptOf(full, range.start, range.end);
+      if (words.isEmpty) continue;
+      parts.add(_snapshot(
+        row,
+        highlightId(speech.id, range?.start ?? 0, range?.end ?? text.length),
+        words,
+      ));
+    }
+    return parts;
+  }
+
+  /// The system's selection toolbar, offering what keeps the attribution.
+  Widget _selectionToolbar(BuildContext context, SelectableRegionState region) {
+    final parts = _highlightedParts();
+    // Nothing quotable selected (a heading, say): leave the platform's menu.
+    if (parts.isEmpty) {
+      return AdaptiveTextSelectionToolbar.selectableRegion(
+        selectableRegionState: region,
+      );
+    }
+    final saved = context.read<SavedSpeechesService?>();
+    final overlapping = [
+      for (final part in parts)
+        ...?saved?.saved.where((s) => _overlaps(s, part)),
+    ];
+    final oneSpeaker = parts.every((p) => p.speakerName == parts.first.speakerName);
+    final quote = parts.map((p) => p.speechText).join('\n\n');
+
+    void act(VoidCallback then) {
+      region.hideToolbar();
+      region.clearSelection();
+      then();
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String message) =>
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+
+    // Read now: it can't be asked for once the selection has been cleared.
+    final anchors = region.contextMenuAnchors;
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: anchors,
+      buttonItems: [
+        ContextMenuButtonItem(
+          label: 'Share',
+          onPressed: () => act(() {
+            unawaited(Share.share(
+              buildHighlightShareText(parts),
+              sharePositionOrigin: anchors.primaryAnchor & const Size(1, 1),
+            ));
+          }),
+        ),
+        if (saved != null)
+          ContextMenuButtonItem(
+            label: overlapping.isEmpty ? 'Save' : 'Unsave',
+            onPressed: () => act(() async {
+              if (overlapping.isEmpty) {
+                for (final part in parts) {
+                  await saved.toggle(part);
+                }
+                say('Saved');
+              } else {
+                for (final old in overlapping) {
+                  await saved.remove(old.speechId);
+                }
+                say('Removed from saved');
+              }
+            }),
+          ),
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.copy,
+          onPressed: () => act(() async {
+            await Clipboard.setData(
+              ClipboardData(text: buildHighlightShareText(parts)),
+            );
+          }),
+        ),
+        if (oneSpeaker && quote.length <= quoteImageMaxCharacters)
+          ContextMenuButtonItem(
+            label: 'Image',
+            onPressed: () => act(() {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => QuoteImageView(
+                    speech: parts.first.part(
+                      id: parts.first.speechId,
+                      text: quote,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+      ],
+    );
+  }
+
+  /// Whether the saved section [old] shares words with the selected [part].
+  bool _overlaps(SavedSpeech old, SavedSpeech part) {
+    final row = part.speechId.split('#').first;
+    if (!old.speechId.startsWith('$row#')) return false;
+    final speech = _vm.speeches.where((s) => s.id == row).firstOrNull;
+    if (speech == null) return false;
+    final a = savedRanges([old], row, speech.speechText);
+    final b = savedRanges([part], row, speech.speechText);
+    return a.isNotEmpty &&
+        b.isNotEmpty &&
+        a.first.start < b.first.end &&
+        b.first.start < a.first.end;
   }
 
   /// Opens parliamentlive.tv at the speech's timecode. When no direct event

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/member.dart';
 import '../../models/speech.dart';
 import '../../utils/party_colors.dart' as party_util;
+import '../../utils/questions.dart';
 import '../../utils/speaker_identity.dart';
 import '../../utils/standing_order_helpers.dart';
 import '../person_avatar.dart';
@@ -23,6 +24,15 @@ class SpeakerContributionCard extends StatelessWidget {
   /// The next row is more of this speech, so the two are drawn as one.
   final bool continuesBelow;
 
+  /// Which House's Standing Orders a mention refers to.
+  final bool lords;
+
+  /// Opens save and send choices for the whole speech.
+  final VoidCallback? onMore;
+
+  /// These words are a question, to be set apart from the answers to it.
+  final bool isQuestion;
+
   const SpeakerContributionCard({
     super.key,
     required this.speech,
@@ -31,6 +41,9 @@ class SpeakerContributionCard extends StatelessWidget {
     this.onMemberTap,
     this.searchQuery = '',
     this.continuesBelow = false,
+    this.lords = false,
+    this.onMore,
+    this.isQuestion = false,
   });
 
   @override
@@ -38,8 +51,10 @@ class SpeakerContributionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final textTheme = theme.textTheme;
     final speaker = speakerIdentityFor(speech, member);
-    final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(speech.speechText);
+    final standingOrders = StandingOrderHelpers.detectStandingOrders(
+      speech.speechText,
+      house: lords ? 'Lords' : 'Commons',
+    );
     // Prefer the party Hansard actually printed that day over the member's
     // current cached party, so debates stay accurate for MPs who have since
     // defected, lost the whip, or otherwise changed party.
@@ -72,28 +87,45 @@ class SpeakerContributionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!speech.isContinuation) ...[
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onMemberTap,
+            // Only what was said can be selected, not who said it.
+            SelectionContainer.disabled(
               child: Row(
                 children: [
-                  // No circle for a speaker we can't match to a person.
-                  if (member != null) ...[
-                    SpeakerPortrait(
-                      member: member,
-                      fallbackName: speaker.name,
-                      partyColor: partyColor,
-                      size: 38,
-                    ),
-                    const SizedBox(width: 10),
-                  ],
                   Expanded(
-                    child: _NameLine(
-                      speaker: speaker,
-                      timeLabel: timeLabel,
-                      searchQuery: searchQuery,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onMemberTap,
+                      child: Row(
+                        children: [
+                          // No circle for a speaker we can't match to a person.
+                          if (member != null) ...[
+                            SpeakerPortrait(
+                              member: member,
+                              fallbackName: speaker.name,
+                              partyColor: partyColor,
+                              size: 38,
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: _NameLine(
+                              speaker: speaker,
+                              timeLabel: timeLabel,
+                              searchQuery: searchQuery,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                  if (onMore != null)
+                    IconButton(
+                      tooltip: 'Save or share speech',
+                      icon: const Icon(Icons.more_vert, size: 20),
+                      color: theme.colorScheme.onSurfaceVariant,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onMore,
+                    ),
                 ],
               ),
             ),
@@ -106,8 +138,28 @@ class SpeakerContributionCard extends StatelessWidget {
               fontSize: 14.5,
               height: 1.5,
               fontStyle: speech.isQuote ? FontStyle.italic : null,
+              fontWeight: isQuestion ? FontWeight.w600 : null,
+            ),
+            lead: isQuestion ? questionNumber(speech.speechText).length : 0,
+            leadStyle: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: theme.colorScheme.primary,
             ),
           ),
+          // Hansard prints a Commons question's reference number beside it. It
+          // is not part of what was said, so it stays out of the selection.
+          if (isQuestion && !lords && (speech.uin?.isNotEmpty ?? false))
+            SelectionContainer.disabled(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '[${speech.uin}]',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
           if (standingOrders.isNotEmpty) ...[
             const SizedBox(height: 8),
             Wrap(

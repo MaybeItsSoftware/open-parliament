@@ -7,7 +7,6 @@ import 'package:open_parliament/services/parliamentary_data_service.dart';
 import 'package:open_parliament/services/theme_service.dart';
 import 'package:open_parliament/utils/speech_normaliser.dart';
 import 'package:open_parliament/views/transcript_view.dart';
-import 'package:open_parliament/widgets/party_scrubber.dart';
 import 'package:open_parliament/widgets/pmqs.dart';
 import 'package:open_parliament/widgets/speech_block.dart';
 import 'package:open_parliament/widgets/speech_block/order_row.dart';
@@ -91,38 +90,6 @@ void main() {
     );
     await tester.pumpWidget(_host(const SpeechBlock(speech: row)));
     expect(find.text('Asked by'), findsOneWidget);
-  });
-
-  testWidgets('dragging the scrubber names the speaker', (tester) async {
-    final jumps = <int>[];
-    await tester.pumpWidget(
-      _host(
-        Align(
-          alignment: Alignment.topRight,
-          child: SizedBox(
-            width: PartyScrubber.width,
-            height: 400,
-            child: PartyScrubber(
-              colors: const [Colors.red, Colors.blue],
-              weights: const [1, 1],
-              current: ValueNotifier(0),
-              labelFor: (i) => 'Speaker $i',
-              onScrub: jumps.add,
-            ),
-          ),
-        ),
-      ),
-    );
-    final top = tester.getTopLeft(find.byType(PartyScrubber));
-    final drag = await tester.startGesture(top + const Offset(14, 40));
-    await drag.moveBy(const Offset(0, 40));
-    await drag.moveBy(const Offset(0, 220));
-    await tester.pump();
-    expect(find.text('Speaker 1'), findsOneWidget);
-    expect(jumps.last, 1);
-    await drag.up();
-    await tester.pump();
-    expect(find.text('Speaker 1'), findsNothing);
   });
 
   testWidgets('PMQs opens face to face, then reads the exchange', (

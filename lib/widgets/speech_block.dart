@@ -45,6 +45,12 @@ class SpeechBlock extends StatelessWidget {
   /// Opens the voting list for a division, given its number that day.
   final ValueChanged<int>? onSeeVotes;
 
+  /// Opens save and send choices for the whole speech.
+  final VoidCallback? onMore;
+
+  /// These words are a question.
+  final bool isQuestion;
+
   const SpeechBlock({
     super.key,
     required this.speech,
@@ -56,6 +62,8 @@ class SpeechBlock extends StatelessWidget {
     this.onSeeVotes,
     this.continuesBelow = false,
     this.opensQuote = false,
+    this.onMore,
+    this.isQuestion = false,
   });
 
   @override
@@ -101,6 +109,9 @@ class SpeechBlock extends StatelessWidget {
       onMemberTap: onMemberTap,
       searchQuery: searchQuery,
       continuesBelow: continuesBelow,
+      lords: lords,
+      onMore: onMore,
+      isQuestion: isQuestion,
     );
   }
 
@@ -173,6 +184,7 @@ class SpeechBlock extends StatelessWidget {
     }
 
     return ProceduralCard(
+      lords: lords,
       speech: speech,
       searchQuery: searchQuery,
       member: member,
@@ -336,7 +348,10 @@ class SpeechBlock extends StatelessWidget {
     final text = speech.speechText.trim();
     final lower = text.toLowerCase();
     final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(text);
+        StandingOrderHelpers.detectStandingOrders(
+      text,
+      house: lords ? 'Lords' : 'Commons',
+    );
 
     final isNegatived =
         lower.contains('negatived') || lower.contains('disagreed');

@@ -13,6 +13,7 @@ import '../utils/council_control.dart';
 import '../utils/map_tiles.dart';
 import '../utils/party_colors.dart' as party_util;
 import '../viewmodels/constituency_map_viewmodel.dart';
+import '../widgets/map/boundary_layer.dart';
 import 'constituency_view.dart';
 import 'council_view.dart';
 import 'member_view.dart';
@@ -77,15 +78,6 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
   bool _showSearch = false;
-
-  /// The base polygon layer, cached as a widget *instance* and rebuilt only
-  /// when the view-model hands us a different area list (mode switch/reload).
-  /// Passing the identical instance across rebuilds makes Flutter skip the
-  /// element update, so flutter_map keeps its projection/simplification
-  /// caches — its `didUpdateWidget` clears them unconditionally, which
-  /// re-projects every polygon on the UI thread and janks the whole map.
-  Widget? _baseLayer;
-  List<MapArea>? _baseLayerAreas;
 
   @override
   void initState() {
@@ -258,23 +250,6 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
     _flyTo(target.center, target.zoom);
   }
 
-  /// Simplification for polygon rendering, in logical pixels: near-lossless,
-  /// and constant — changing it forces flutter_map to re-simplify everything.
-  static const double _polygonTolerance = 0.5;
-
-  /// Returns the cached base layer, rebuilding it only for a new area list.
-  Widget _basePolygonLayerFor(List<MapArea> areas) {
-    if (!identical(_baseLayerAreas, areas)) {
-      _baseLayerAreas = areas;
-      _baseLayer = PolygonLayer(
-        polygons: _toPolygons(areas),
-        polygonCulling: true,
-        simplificationTolerance: _polygonTolerance,
-      );
-    }
-    return _baseLayer!;
-  }
-
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
@@ -282,9 +257,6 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
       child: Consumer<ConstituencyMapViewModel>(
         builder: (context, vm, _) {
           final theme = Theme.of(context);
-          final selectionPolygons = _selected == null
-              ? const <Polygon>[]
-              : _selectionPolygons(vm.areas, _selected!.name);
           if (_pendingFocus && !vm.isLoading && vm.areas.isNotEmpty) {
             _pendingFocus = false;
             final name = widget.focusAreaName!;
@@ -440,13 +412,10 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
                   ),
                   children: [
                     buildMapGroundLayer(),
-                    if (vm.areas.isNotEmpty) _basePolygonLayerFor(vm.areas),
-                    // The selection highlight lives in its own tiny layer so
-                    // tapping never rebuilds (and re-projects) the base layer.
-                    if (selectionPolygons.isNotEmpty)
-                      PolygonLayer(
-                        polygons: selectionPolygons,
-                        simplificationTolerance: _polygonTolerance,
+                    if (vm.areas.isNotEmpty)
+                      BoundaryLayer(
+                        areas: vm.areas,
+                        selected: _selected?.name,
                       ),
                     // Labels sit above the fills so place names stay legible.
                     buildMapLabelsLayer(),
@@ -565,41 +534,6 @@ class _ConstituencyMapViewState extends State<ConstituencyMapView>
     );
   }
 }
-
-List<Polygon> _toPolygons(List<MapArea> areas) {
-  return [
-    for (final area in areas)
-      Polygon(
-        points: area.polygon.outer,
-        holePointsList:
-            area.polygon.holes.isNotEmpty ? area.polygon.holes : null,
-        color: area.fill,
-        borderColor: area.border.withValues(alpha: 0.85),
-        borderStrokeWidth: 0.6,
-        disableHolesBorder: true,
-      ),
-  ];
-}
-
-/// Bold copies of every polygon named [name] (a council can span several
-/// islands), drawn in an overlay layer above the base fills.
-List<Polygon> _selectionPolygons(List<MapArea> areas, String name) {
-  return [
-    for (final area in areas)
-      if (area.name == name)
-        Polygon(
-          points: area.polygon.outer,
-          holePointsList:
-              area.polygon.holes.isNotEmpty ? area.polygon.holes : null,
-          color: area.border.withValues(alpha: 0.45),
-          borderColor: area.border,
-          borderStrokeWidth: 2.5,
-          disableHolesBorder: true,
-        ),
-  ];
-}
-
-
 
 /// A small compass whose needle tracks the map's bearing; tap to reset north
 /// and recentre on the UK.
