@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../utils/reader_extents.dart';
@@ -12,15 +15,20 @@ import 'common/motion.dart';
 /// way down row 3.
 typedef ScrubView = ({double top, double bottom});
 
-/// The bar down the right of the transcript: the whole debate at once, drawn to
-/// scale, one party-coloured stretch per speech, with a mark where each subject,
-/// question and vote starts. It is slim until touched or the page is scrolling.
-/// Drag it to move, catching lightly on the marks; tap a mark to go to it.
+/// The strip down the right of the transcript: the debate in miniature, one
+/// party-coloured stretch per speech at a fixed fraction of its height on the
+/// page, with a mark where each subject, question and vote starts. A long
+/// debate makes a strip much taller than the screen.
+///
+/// It moves along by itself as the page is read, keeping the place being read at
+/// its top. A drag or flick scrolls it alone, to look ahead; it goes back to
+/// following when the page is next scrolled. A tap goes there. Press and hold,
+/// then drag, to take the page with the finger, catching lightly on the marks.
 class PartyScrubber extends StatefulWidget {
   final List<Color> colors;
 
-  /// Where each row begins and the last one ends, in any unit: one more entry
-  /// than [colors].
+  /// Where each row begins and the last one ends, in page pixels: one more
+  /// entry than [colors].
   final List<double> starts;
 
   final List<ReaderSection> sections;
@@ -29,6 +37,9 @@ class PartyScrubber extends StatefulWidget {
 
   /// True while the page is being scrolled.
   final ValueListenable<bool> scrolling;
+
+  /// Fires each time a new scroll of the page begins.
+  final Listenable pageScrolls;
 
   /// Who is speaking on a row and when, e.g. "Lisa Nandy, 09:45".
   final String Function(int row) detailFor;
@@ -46,6 +57,7 @@ class PartyScrubber extends StatefulWidget {
     required this.sections,
     required this.view,
     required this.scrolling,
+    required this.pageScrolls,
     required this.detailFor,
     required this.onScrub,
     required this.onJump,
@@ -57,44 +69,87 @@ class PartyScrubber extends StatefulWidget {
   static const double restWidth = 6;
   static const double activeWidth = 16;
 
-  /// Smallest handle that can still be grabbed.
-  static const double minHandle = 48;
+  /// Strip pixels for each page pixel.
+  static const double scale = 1 / 16;
 
-  /// How near the finger must be, on the bar, to catch on a mark.
+  /// How near the finger must be, on the strip, to catch on a mark.
   static const double snap = 6;
 
   /// How near a tap must be to a mark to mean it.
-  static const double tapReach = 18;
+  static const double tapReach = 10;
+
+  /// How long a press lasts before a drag moves the page.
+  static const Duration hold = Duration(milliseconds: 300);
+
+  /// How near an end of the screen a held finger moves the strip along.
+  static const double edge = 56;
 
   @override
   State<PartyScrubber> createState() => _PartyScrubberState();
 }
 
-class _PartyScrubberState extends State<PartyScrubber> {
-  /// Where on the handle the finger took hold; null when not dragging.
-  double? _grip;
-  double _dragY = 0;
+class _PartyScrubberState extends State<PartyScrubber>
+    with SingleTickerProviderStateMixin {
+  final ScrollController _strip = ScrollController();
 
-  /// The row position the finger is on, and the mark it has caught on.
-  double _at = 0;
+  /// False once the strip has been scrolled by hand.
+  bool _following = true;
+
+  /// A finger is on the strip.
+  bool _touching = false;
+
+  /// The strip is moving from a drag or flick of its own.
+  bool _flicked = false;
+
+  /// Held, ready to drag the page along.
+  bool _scrubbing = false;
+
+  /// The held finger has moved the page.
+  bool _tookPage = false;
+
+  /// The finger came down to stop a flick, so lifting it is not a tap.
+  bool _stopping = false;
+
+  /// Where the finger is on screen, from the top of the strip.
+  double _fingerY = 0;
+
+  /// The mark the finger has caught on.
   int? _caught;
 
-  /// How much of the whole the screen showed when the drag began.
-  double _extent = 0;
+  Ticker? _edgeTicker;
+  Duration _ticked = Duration.zero;
 
-  /// The layout the bar is drawn from. Rows are measured as they come on
-  /// screen, so this is held still while the reader is moving.
+  /// The layout the strip is drawn from. Rows are measured as they come on
+  /// screen, so this is held still while anything is moving.
   late List<double> _starts = widget.starts;
 
   List<ReaderSection> _marks = const [];
   Object? _marksFor;
 
-  bool get _moving => _grip != null || widget.scrolling.value;
+  /// Height of the part of the strip on screen.
+  double _height = 0;
+
+  bool get _moving =>
+      _touching || _flicked || _scrubbing || widget.scrolling.value;
+
+  double get _length =>
+      _starts.isEmpty ? 0 : _starts.last * PartyScrubber.scale;
+
+  double _yOf(double row) => fractionOfRow(_starts, row) * _length;
+
+  double _rowAt(double y) =>
+      rowAtFraction(_starts, _length <= 0 ? 0 : y / _length);
+
+  double get _offset => _strip.hasClients ? _strip.offset : 0;
+
+  double get _maxOffset => math.max(0, _length - _height);
 
   @override
   void initState() {
     super.initState();
     widget.scrolling.addListener(_settle);
+    widget.view.addListener(_follow);
+    widget.pageScrolls.addListener(_resume);
   }
 
   @override
@@ -104,99 +159,139 @@ class _PartyScrubberState extends State<PartyScrubber> {
       old.scrolling.removeListener(_settle);
       widget.scrolling.addListener(_settle);
     }
+    if (old.view != widget.view) {
+      old.view.removeListener(_follow);
+      widget.view.addListener(_follow);
+    }
+    if (old.pageScrolls != widget.pageScrolls) {
+      old.pageScrolls.removeListener(_resume);
+      widget.pageScrolls.addListener(_resume);
+    }
     if (!_moving || widget.starts.length != _starts.length) {
-      _starts = widget.starts;
+      _adopt(widget.starts);
     }
   }
 
   @override
   void dispose() {
     widget.scrolling.removeListener(_settle);
+    widget.view.removeListener(_follow);
+    widget.pageScrolls.removeListener(_resume);
+    _edgeTicker?.dispose();
+    _strip.dispose();
     super.dispose();
+  }
+
+  /// Takes up new measurements without moving what is being looked at: the
+  /// place being read or, if the strip has been scrolled away, its middle.
+  void _adopt(List<double> next) {
+    if (listEquals(next, _starts)) return;
+    if (!_strip.hasClients || next.length != _starts.length) {
+      _starts = next;
+      _followAfterLayout();
+      return;
+    }
+    final position = _strip.position;
+    final anchor =
+        _following ? widget.view.value.top : _rowAt(_offset + _height / 2);
+    final onScreen = _yOf(anchor) - position.pixels;
+    _starts = next;
+    position.correctPixels((_yOf(anchor) - onScreen).clamp(0, _maxOffset));
+    // A glide under way was aimed at the old layout.
+    if (position.isScrollingNotifier.value) _followAfterLayout();
   }
 
   /// Takes up the latest measurements once nothing is moving.
   void _settle() {
     if (!mounted) return;
     setState(() {
-      if (!_moving) _starts = widget.starts;
+      if (!_moving) _adopt(widget.starts);
     });
   }
 
-  /// The marks there is room for on a bar [height] tall.
-  List<ReaderSection> _marksOn(double height) {
-    final key = (widget.sections, _starts, height);
+  /// Keeps the place being read at the top of the strip.
+  void _follow() {
+    if (!mounted || !_following || _touching || _scrubbing) return;
+    if (!_strip.hasClients) return;
+    final target = _yOf(widget.view.value.top).clamp(0.0, _maxOffset);
+    final gap = (target - _strip.offset).abs();
+    if (gap < 0.5) return;
+    // Reading moves it a few pixels at a time; a jump is glided over.
+    if (gap <= 24 || reduceMotion(context)) {
+      _strip.jumpTo(target);
+    } else {
+      _strip.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _followAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
+  }
+
+  /// The page has been scrolled again.
+  void _resume() {
+    _following = true;
+    _follow();
+  }
+
+  /// Only a drag or flick counts: following also moves the strip.
+  bool _onStripScroll(ScrollNotification notification) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _following = false;
+      setState(() => _flicked = true);
+    } else if (notification is ScrollEndNotification && _flicked) {
+      // After the pointer that ended it has been seen by [_down].
+      scheduleMicrotask(() {
+        if (!mounted) return;
+        _flicked = false;
+        _settle();
+      });
+    }
+    // Nothing above should take this for the page moving.
+    return true;
+  }
+
+  void _down(PointerDownEvent event) {
+    _stopping = _flicked;
+    setState(() {
+      _touching = true;
+      _fingerY = event.localPosition.dy;
+    });
+  }
+
+  void _up(PointerEvent event) {
+    _touching = false;
+    _settle();
+    // Lets a tap or drag decide first whether the strip should still follow.
+    _followAfterLayout();
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// The marks there is room for on the strip.
+  List<ReaderSection> _marksOn() {
+    final key = (widget.sections, _starts);
     if (key != _marksFor) {
       _marksFor = key;
       _marks = thinSections(
         widget.sections,
         at: (s) => fractionOfRow(_starts, s.row.toDouble()),
-        height: height,
+        height: _length,
       );
     }
     return _marks;
   }
 
-  double _extentOf(ScrubView view) =>
-      (fractionOfRow(_starts, view.bottom) - fractionOfRow(_starts, view.top))
-          .clamp(0.0, 1.0);
-
-  void _start(double y, double height) {
-    final view = widget.view.value;
-    _extent = _extentOf(view);
-    _at = view.top;
-    // A mark already under the handle has been caught: no buzz for holding it.
-    _caught =
-        _markNear(
-          fractionOfRow(_starts, view.top),
-          height,
-          PartyScrubber.snap,
-        )?.row;
-    final (top, size) = _handle(_starts, view, height);
-    // Taking hold of the handle leaves it where it is; anywhere else brings
-    // its middle to the finger.
-    _grip = y >= top && y <= top + size ? y - top : size / 2;
-    _scrubTo(y, height);
-  }
-
-  void _scrubTo(double y, double height) {
-    final grip = _grip;
-    if (grip == null || widget.colors.isEmpty || height <= 0) return;
-    final size = _handleSize(_extent, height);
-    final room = height - size;
-    final at = room <= 0 ? 0.0 : ((y - grip) / room).clamp(0.0, 1.0);
-    final fraction = at * math.max(0.0, 1 - _extent);
-
-    final mark = _markNear(fraction, height, PartyScrubber.snap);
-    setState(() {
-      _dragY = y.clamp(0.0, height);
-      _at = mark?.row.toDouble() ?? rowAtFraction(_starts, fraction);
-    });
-    if (mark == null) {
-      _caught = null;
-      widget.onScrub(_at);
-    } else if (mark.row != _caught) {
-      _caught = mark.row;
-      HapticFeedback.selectionClick();
-      widget.onJump(mark.row);
-    }
-  }
-
-  void _end() {
-    if (_grip == null) return;
-    _grip = null;
-    _caught = null;
-    _settle();
-  }
-
-  /// The drawn mark within [reach] of [fraction] of the way down, if any.
-  ReaderSection? _markNear(double fraction, double height, double reach) {
+  /// The drawn mark within [reach] of [y] on the strip, if any.
+  ReaderSection? _markNear(double y, double reach) {
     ReaderSection? mark;
     var nearest = reach;
-    for (final section in _marksOn(height)) {
-      final gap =
-          (fractionOfRow(_starts, section.row.toDouble()) - fraction).abs() *
-          height;
+    for (final section in _marksOn()) {
+      final gap = (_yOf(section.row.toDouble()) - y).abs();
       if (gap <= nearest) {
         nearest = gap;
         mark = section;
@@ -205,21 +300,99 @@ class _PartyScrubberState extends State<PartyScrubber> {
     return mark;
   }
 
-  void _tap(double y, double height) {
-    final mark = _markNear(y / height, height, PartyScrubber.tapReach);
-    if (mark != null) {
+  void _tap(double y) {
+    final at = _offset + y;
+    // Below the end of a short debate there is nothing to go to.
+    if (_stopping || at > _length || widget.colors.isEmpty) return;
+    final row =
+        _markNear(at, PartyScrubber.tapReach)?.row ??
+        math.min(_rowAt(at).floor(), widget.colors.length - 1);
+    HapticFeedback.selectionClick();
+    _following = true;
+    widget.onJump(row);
+  }
+
+  void _startScrub(LongPressStartDetails details) {
+    // The page stays under the finger until it moves.
+    _caught =
+        _markNear(_offset + details.localPosition.dy, PartyScrubber.snap)?.row;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _scrubbing = true;
+      _fingerY = details.localPosition.dy;
+    });
+    _tookPage = false;
+  }
+
+  /// Runs the edge timer only while the finger is near an end.
+  void _watchEdge() {
+    final near = _push != 0;
+    if (near == (_edgeTicker?.isActive ?? false)) return;
+    if (near) {
+      _ticked = Duration.zero;
+      (_edgeTicker ??= createTicker(_moveAlong)).start();
+    } else {
+      _edgeTicker!.stop();
+    }
+  }
+
+  /// From -1 at the top end to 1 at the bottom, 0 away from both.
+  double get _push {
+    const edge = PartyScrubber.edge;
+    return _fingerY < edge
+        ? -((edge - _fingerY) / edge).clamp(0.0, 1.0)
+        : ((_fingerY - (_height - edge)) / edge).clamp(0.0, 1.0);
+  }
+
+  void _dragPage(double y) {
+    _tookPage = true;
+    _scrubTo(y);
+    _watchEdge();
+  }
+
+  void _scrubTo(double y) {
+    if (!_scrubbing || widget.colors.isEmpty) return;
+    setState(() => _fingerY = y);
+    final at = (_offset + y.clamp(0.0, _height)).clamp(0.0, _length);
+    final mark = _markNear(at, PartyScrubber.snap);
+    if (mark == null) {
+      _caught = null;
+      widget.onScrub(_rowAt(at));
+    } else if (mark.row != _caught) {
+      _caught = mark.row;
       HapticFeedback.selectionClick();
       widget.onJump(mark.row);
-    } else {
-      _start(y, height);
-      _end();
     }
+  }
+
+  /// While a held finger is near an end, the strip moves under it.
+  void _moveAlong(Duration elapsed) {
+    final seconds = (elapsed - _ticked).inMicroseconds / 1e6;
+    _ticked = elapsed;
+    if (!_strip.hasClients) return;
+    final next = (_strip.offset + _push * 600 * seconds).clamp(0.0, _maxOffset);
+    if (next == _strip.offset) return;
+    _strip.jumpTo(next);
+    _scrubTo(_fingerY);
+  }
+
+  void _endScrub() {
+    if (!_scrubbing) return;
+    _edgeTicker?.stop();
+    _scrubbing = false;
+    _caught = null;
+    // A hold to read the label leaves the strip where it was scrolled to.
+    if (_tookPage) _following = true;
+    _settle();
+    _follow();
   }
 
   void _step(int pages) {
     final view = widget.view.value;
     final top = fractionOfRow(_starts, view.top);
-    widget.onScrub(rowAtFraction(_starts, top + pages * _extentOf(view)));
+    final extent = fractionOfRow(_starts, view.bottom) - top;
+    _following = true;
+    widget.onScrub(rowAtFraction(_starts, top + pages * extent));
   }
 
   /// The section that row position [at] is in.
@@ -237,16 +410,17 @@ class _PartyScrubberState extends State<PartyScrubber> {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final height = constraints.maxHeight;
-        final marks = _marksOn(height);
+        _height = constraints.maxHeight;
+        final marks = _marksOn();
         return ValueListenableBuilder<ScrubView>(
           valueListenable: widget.view,
           builder: (context, view, _) {
-            // Nothing to move through: no bar.
+            // Nothing to move through: no strip.
             if (view.top <= 0.001 &&
                 view.bottom >= widget.colors.length - 0.01) {
               return const SizedBox.shrink();
             }
+            if (!_strip.hasClients) _followAfterLayout();
             return Stack(
               clipBehavior: Clip.none,
               children: [
@@ -255,41 +429,79 @@ class _PartyScrubberState extends State<PartyScrubber> {
                   label: 'Position in debate',
                   onIncrease: () => _step(1),
                   onDecrease: () => _step(-1),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) => _tap(d.localPosition.dy, height),
-                    onVerticalDragDown: (d) => _dragY = d.localPosition.dy,
-                    // From where the finger went down, not where the drag was
-                    // recognised, or the handle would lag by the touch slop.
-                    onVerticalDragStart: (d) => _start(_dragY, height),
-                    onVerticalDragUpdate:
-                        (d) => _scrubTo(d.localPosition.dy, height),
-                    onVerticalDragEnd: (_) => _end(),
-                    onVerticalDragCancel: _end,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: _moving ? 1.0 : 0.0),
-                      duration:
-                          reduceMotion(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      builder:
-                          (context, grown, _) => CustomPaint(
-                            size: Size(PartyScrubber.width, height),
-                            painter: ScrubberPainter(
-                              colors: widget.colors,
-                              starts: _starts,
-                              marks: marks,
-                              view: view,
-                              grown: grown,
-                              ink: scheme.onSurface,
-                              paper: scheme.surface,
+                  child: Listener(
+                    onPointerDown: _down,
+                    onPointerUp: _up,
+                    onPointerCancel: _up,
+                    child: RawGestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      gestures: {
+                        TapGestureRecognizer:
+                            GestureRecognizerFactoryWithHandlers<
+                              TapGestureRecognizer
+                            >(
+                              TapGestureRecognizer.new,
+                              (tap) =>
+                                  tap.onTapUp = (d) => _tap(d.localPosition.dy),
+                            ),
+                        LongPressGestureRecognizer:
+                            GestureRecognizerFactoryWithHandlers<
+                              LongPressGestureRecognizer
+                            >(
+                              () => LongPressGestureRecognizer(
+                                duration: PartyScrubber.hold,
+                              ),
+                              (press) =>
+                                  press
+                                    ..onLongPressStart = _startScrub
+                                    ..onLongPressMoveUpdate =
+                                        ((d) => _dragPage(d.localPosition.dy))
+                                    ..onLongPressEnd = ((_) => _endScrub())
+                                    ..onLongPressCancel = _endScrub,
+                            ),
+                      },
+                      child: SizedBox(
+                        width: PartyScrubber.width,
+                        height: _height,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _onStripScroll,
+                          child: ScrollConfiguration(
+                            behavior: ScrollConfiguration.of(
+                              context,
+                            ).copyWith(scrollbars: false, overscroll: false),
+                            child: SingleChildScrollView(
+                              controller: _strip,
+                              physics: const ClampingScrollPhysics(),
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(end: _moving ? 1.0 : 0.0),
+                                duration:
+                                    reduceMotion(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 180),
+                                curve: Curves.easeOutCubic,
+                                builder:
+                                    (context, grown, _) => CustomPaint(
+                                      size: Size(PartyScrubber.width, _length),
+                                      painter: ScrubberPainter(
+                                        colors: widget.colors,
+                                        starts: _starts,
+                                        marks: marks,
+                                        view: view,
+                                        grown: grown,
+                                        ink: scheme.onSurface,
+                                        paper: scheme.surface,
+                                      ),
+                                    ),
+                              ),
                             ),
                           ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                if (_grip != null) _readout(context, height, marks),
+                if (_touching || _scrubbing) _readout(context, marks),
               ],
             );
           },
@@ -298,20 +510,20 @@ class _PartyScrubberState extends State<PartyScrubber> {
     );
   }
 
-  /// Beside the finger while dragging: the section, speaker and time there,
-  /// with the marks either side so there is something to aim at.
-  Widget _readout(
-    BuildContext context,
-    double height,
-    List<ReaderSection> marks,
-  ) {
+  /// Beside the finger while it is on the strip: the section, speaker and time
+  /// there, with the marks either side so there is something to aim at.
+  Widget _readout(BuildContext context, List<ReaderSection> marks) {
     final scheme = Theme.of(context).colorScheme;
-    final current = _sectionAt(_at);
+    final height = _height;
+    final at = _rowAt((_offset + _fingerY.clamp(0.0, height)));
+    final current = _sectionAt(at);
     final section = current < 0 ? null : widget.sections[current];
     final row = section?.row ?? 0;
     final before = marks.where((m) => m.row < row).lastOrNull;
-    final after = marks.where((m) => m.row > _at && m.row != row).firstOrNull;
-    final detail = widget.detailFor(_at.floor());
+    final after = marks.where((m) => m.row > at && m.row != row).firstOrNull;
+    final detail = widget.detailFor(
+      math.min(at.floor(), widget.colors.length - 1),
+    );
     final ink = scheme.onInverseSurface;
     Widget neighbour(ReaderSection? mark) => SizedBox(
       height: 18,
@@ -325,7 +537,7 @@ class _PartyScrubberState extends State<PartyScrubber> {
     const tall = 140.0;
     return Positioned(
       right: PartyScrubber.width - 4,
-      top: (_dragY - tall / 2).clamp(0.0, math.max(0.0, height - tall)),
+      top: (_fingerY - tall / 2).clamp(0.0, math.max(0.0, height - tall)),
       width: math.min(260, MediaQuery.sizeOf(context).width - 80),
       height: tall,
       child: IgnorePointer(
@@ -375,19 +587,6 @@ class _PartyScrubberState extends State<PartyScrubber> {
   }
 }
 
-double _handleSize(double extent, double height) =>
-    math.min(height, math.max(PartyScrubber.minHandle, extent * height));
-
-/// The handle's top and height on a bar [height] tall.
-(double, double) _handle(List<double> starts, ScrubView view, double height) {
-  final top = fractionOfRow(starts, view.top);
-  final extent = (fractionOfRow(starts, view.bottom) - top).clamp(0.0, 1.0);
-  final size = _handleSize(extent, height);
-  final travel = 1 - extent;
-  final at = travel <= 0 ? 0.0 : (top / travel).clamp(0.0, 1.0);
-  return (at * (height - size), size);
-}
-
 @visibleForTesting
 class ScrubberPainter extends CustomPainter {
   final List<Color> colors;
@@ -420,27 +619,39 @@ class ScrubberPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (colors.isEmpty || starts.length != colors.length + 1) return;
     final total = starts.last;
-    if (total <= 0) return;
+    // Before any row is measured there is nothing worth drawing.
+    if (total <= 0 || size.height < 2) return;
     final width = barWidth;
     final left = size.width - _right - width;
-    // Long debates have more speeches than room for gaps between them.
-    final gap = math.min(1.5, size.height / colors.length * 0.3);
+    double yOf(double row) => fractionOfRow(starts, row) * size.height;
+
+    // A long debate's strip is mostly off screen.
+    final seen = canvas.getLocalClipBounds();
+    final first = rowAtFraction(
+      starts,
+      seen.top / size.height,
+    ).floor().clamp(0, colors.length - 1);
     final paint = Paint();
-    for (var i = 0; i < colors.length; i++) {
+    for (var i = first; i < colors.length; i++) {
       final top = starts[i] / total * size.height;
-      final height = math.max(
-        0.5,
-        (starts[i + 1] - starts[i]) / total * size.height - gap,
-      );
+      if (top > seen.bottom) break;
+      final full = (starts[i + 1] - starts[i]) / total * size.height;
+      final height = math.max(1.0, full - math.min(2.0, full * 0.3));
       paint.color = colors[i];
-      canvas.drawRect(Rect.fromLTWH(left, top, width, height), paint);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, width, height),
+          const Radius.circular(2),
+        ),
+        paint,
+      );
     }
 
     // Marks stand out to the left of the bar, and cut across it.
     final reach = 4 + 3 * grown;
     for (final mark in marks) {
-      final y = (fractionOfRow(starts, mark.row.toDouble()) * size.height)
-          .clamp(1.0, size.height - 1);
+      final y = yOf(mark.row.toDouble()).clamp(1.0, size.height - 1);
+      if (y < seen.top - 4 || y > seen.bottom + 4) continue;
       canvas.drawRect(
         Rect.fromLTWH(left, y - 1, width, 2),
         Paint()..color = paper,
@@ -454,9 +665,15 @@ class ScrubberPainter extends CustomPainter {
       );
     }
 
-    final (top, height) = _handle(starts, view, size.height);
+    // What is on the page now.
+    final top = yOf(view.top);
     final shape = RRect.fromRectAndRadius(
-      Rect.fromLTWH(left - 2, top, width + 4, height),
+      Rect.fromLTWH(
+        left - 2,
+        top,
+        width + 4,
+        math.max(8, yOf(view.bottom) - top),
+      ),
       const Radius.circular(3),
     );
     canvas

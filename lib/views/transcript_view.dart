@@ -51,8 +51,8 @@ import 'quote_image_view.dart';
 ///    through the use of `const` constructors and `RepaintBoundary`.
 ///
 /// Navigation:
-///  - [PartyScrubber] down the right edge shows the whole debate by party;
-///    tap or drag it to jump.
+///  - [PartyScrubber] down the right edge is the debate in miniature by party;
+///    it follows the page, scrolls on its own to look ahead, and a tap jumps.
 ///  - PMQs opens on [PmqsOpener] unless a particular speech was asked for.
 class TranscriptView extends StatefulWidget {
   final String date;
@@ -99,6 +99,7 @@ class _TranscriptViewState extends State<TranscriptView>
   final ValueNotifier<ScrubView> _scrubView =
       ValueNotifier((top: 0, bottom: 0));
   final ValueNotifier<bool> _scrolling = ValueNotifier(false);
+  final ValueNotifier<int> _pageScrolls = ValueNotifier(0);
   Timer? _scrollingTimer;
   ReaderExtents _extents = ReaderExtents(const []);
   Object? _extentsFor;
@@ -171,6 +172,7 @@ class _TranscriptViewState extends State<TranscriptView>
     _scrubView.dispose();
     _scrollingTimer?.cancel();
     _scrolling.dispose();
+    _pageScrolls.dispose();
     _pageController.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -258,6 +260,7 @@ class _TranscriptViewState extends State<TranscriptView>
   /// Keeps the scrollbar grown while the page moves, and for a moment after.
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollStartNotification) _pageScrolls.value++;
     // A jump from the bar itself reports a start and an end at once, which the
     // timer rides over.
     if (notification is ScrollStartNotification ||
@@ -1109,6 +1112,7 @@ class _TranscriptViewState extends State<TranscriptView>
         sections: sections,
         view: _scrubView,
         scrolling: _scrolling,
+        pageScrolls: _pageScrolls,
         detailFor: detailFor,
         onScrub: _scrubTo,
         onJump: _jumpToRow,
