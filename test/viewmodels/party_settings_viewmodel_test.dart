@@ -43,11 +43,6 @@ class _FakeDataService implements ParliamentaryDataService {
     return 3;
   }
 
-  @override
-  Future<int> clearMapBoundaries() async {
-    calls.add('boundaries');
-    return 2;
-  }
 
   @override
   Future<int> clearCouncilData() async {
@@ -122,13 +117,11 @@ void main() {
         final service = _FakeDataService();
         final vm = SettingsViewModel(service);
         expect(await vm.clearCachedDebates(), 3);
-        expect(await vm.clearMapBoundaries(), 2);
         expect(await vm.clearCouncilData(), 1);
         expect(await vm.clearCachedMembers(), 650);
         expect(await vm.clearBillsCache(), 4);
         expect(service.calls, [
           'debates',
-          'boundaries',
           'councils',
           'members',
           'bills',

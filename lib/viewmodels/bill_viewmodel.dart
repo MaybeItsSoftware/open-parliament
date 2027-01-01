@@ -201,32 +201,45 @@ class BillStage {
   final DateTime? date;
   final bool isCurrent;
 
+  /// Every sitting day, past and scheduled.
+  final List<DateTime> sittings;
+
   const BillStage({
     required this.id,
     required this.description,
     required this.house,
     required this.isCurrent,
     this.date,
+    this.sittings = const [],
   });
+
+  /// The latest sitting on or before [day].
+  DateTime? lastSitting(DateTime day) =>
+      sittings.where((d) => !d.isAfter(day)).lastOrNull;
+
+  /// The first sitting after [day].
+  DateTime? nextSitting(DateTime day) =>
+      sittings.where((d) => d.isAfter(day)).firstOrNull;
 
   factory BillStage.fromJson(
     Map<String, dynamic> json, {
     required int? currentStageId,
   }) {
-    final sittings = (json['stageSittings'] as List<dynamic>?) ?? const [];
-    DateTime? earliest;
-    for (final sitting in sittings.whereType<Map<String, dynamic>>()) {
+    final raw = (json['stageSittings'] as List<dynamic>?) ?? const [];
+    final sittings = <DateTime>[];
+    for (final sitting in raw.whereType<Map<String, dynamic>>()) {
       final parsed = DateTime.tryParse((sitting['date'] as String?) ?? '');
       if (parsed == null) continue;
-      final day = DateTime(parsed.year, parsed.month, parsed.day);
-      if (earliest == null || day.isBefore(earliest)) earliest = day;
+      sittings.add(DateTime(parsed.year, parsed.month, parsed.day));
     }
+    sittings.sort();
     final id = (json['id'] as num?)?.toInt() ?? 0;
     return BillStage(
       id: id,
       description: (json['description'] as String?) ?? '',
       house: (json['house'] as String?) ?? '',
-      date: earliest,
+      date: sittings.firstOrNull,
+      sittings: sittings,
       isCurrent: currentStageId != null && id == currentStageId,
     );
   }
@@ -415,6 +428,53 @@ class BillViewModel extends ChangeNotifier {
       if (p.files.isNotEmpty || p.links.isNotEmpty) return p;
     }
     return _publications.first;
+  }
+
+  /// The stage the bill is at now.
+  int? get currentStageId => _stages.where((s) => s.isCurrent).firstOrNull?.id;
+
+  /// The newest printing of the bill's own text. The API lists its HTML, PDF
+  /// and large print copies as separate publications.
+  List<BillPublication> get _latestText {
+    final texts = _publications.where((p) {
+      final type = p.publicationType?.name.toLowerCase() ?? '';
+      return type == 'bill' || type.startsWith('act');
+    }).toList();
+    if (texts.isEmpty) return const [];
+    var newest = texts.first;
+    for (final p in texts) {
+      final date = p.displayDate;
+      if (date != null &&
+          (newest.displayDate == null || date.isAfter(newest.displayDate!))) {
+        newest = p;
+      }
+    }
+    return texts
+        .where((p) =>
+            p.displayDate == newest.displayDate && p.house == newest.house)
+        .where((p) => !p.title.toLowerCase().contains('large print'))
+        .toList();
+  }
+
+  /// Web page of the newest printing, for reading in the app.
+  Uri? get billHtmlUrl {
+    for (final p in _latestText) {
+      if (p.htmlFile case final file?) {
+        return Uri.parse(file.getDownloadUrl(p.id));
+      }
+      if (p.htmlLink case final link?) return Uri.parse(link.url);
+    }
+    return null;
+  }
+
+  Uri? get billPdfUrl {
+    for (final p in _latestText) {
+      if (p.pdfFile case final file?) {
+        return Uri.parse(file.getDownloadUrl(p.id));
+      }
+      if (p.pdfLink case final link?) return Uri.parse(link.url);
+    }
+    return null;
   }
 
   /// The public bills.parliament.uk page, available once the id is resolved.

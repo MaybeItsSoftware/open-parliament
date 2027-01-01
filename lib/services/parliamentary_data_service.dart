@@ -11,6 +11,8 @@ import '../models/member.dart';
 import '../models/parliament_live_event.dart';
 import '../models/recess_period.dart';
 import '../models/speech.dart';
+import '../utils/repeated_statement.dart';
+import '../utils/speech_continuations.dart';
 import '../utils/amendment_diff.dart';
 import '../utils/amendment_ref.dart';
 import '../utils/area_match.dart';
@@ -450,6 +452,22 @@ class ParliamentaryDataService {
     await batch.commit(noResult: true);
   }
 
+  /// Who said [paragraph] in the Commons debate headed [title] on [date],
+  /// for words since repeated in the Lords. Null unless the record matches.
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async {
+    for (final id in await _hansardApi.findCommonsDebateIds(date, title)) {
+      final speeches = await _hansardApi.fetchDebateSpeeches(id, title);
+      final speaker =
+          originalSpeaker(attributeContinuations(speeches), paragraph);
+      if (speaker != null) return speaker;
+    }
+    return null;
+  }
+
   /// Speeches for the sitting on [date] (YYYY-MM-DD), local-first.
   ///
   /// A cached day is served as-is unless it may have been cached before
@@ -472,7 +490,7 @@ class ParliamentaryDataService {
     final cached = await _loadSpeechesFromDb(date);
     // Rows cached before root_debate_id existed can't be grouped by root
     // debate — re-fetch the day once to backfill.
-    final isLegacy = cached.any((s) => s.rootDebateId == null);
+    final isLegacy = cached.any(_isLegacyRow);
     if (!isLegacy && !await _isSittingCacheStale(date, cached)) return cached;
     try {
       return await _fetchAndCacheSitting(date);
@@ -489,7 +507,7 @@ class ParliamentaryDataService {
   Future<List<Speech>?> getCachedSpeeches(String date) async {
     if (!await _db.sittingDbExists(date)) return null;
     final cached = await _loadSpeechesFromDb(date);
-    if (cached.any((s) => s.rootDebateId == null)) return null;
+    if (cached.any(_isLegacyRow)) return null;
     return cached;
   }
 
@@ -855,7 +873,6 @@ class ParliamentaryDataService {
       _db.evictSittings(protect: _speechesInFlight.keys.toSet());
 
   /// Deletes cached map boundary geometry (constituencies + councils).
-  Future<int> clearMapBoundaries() => _boundaryService.clearCache();
 
   /// Deletes cached council data: the councillor list and the control table.
   Future<int> clearCouncilData() async {
@@ -885,9 +902,12 @@ class ParliamentaryDataService {
     _liveApi.dispose();
     _billsApi.dispose();
     _lordsVotesApi.dispose();
-    _boundaryService.dispose();
     _councilControlService.dispose();
     _councillorService.dispose();
     _councillorEnrichmentService.dispose();
   }
+
+  /// Cached before something the reader needs was stored.
+  static bool _isLegacyRow(Speech s) =>
+      s.rootDebateId == null || (s.hrsTag == 'Question' && s.uin == null);
 }

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:sentry/sentry.dart';
 
@@ -19,8 +18,7 @@ import '../utils/councillor_csv.dart';
 import '../utils/dc_match.dart';
 
 /// Upper bound on a single request across the lightweight, best-effort API
-/// clients in this file (everything except [BoundaryApiService], which has
-/// its own longer timeout + retry tuned for the ArcGIS gateway). Without
+/// clients in this file. Without
 /// this, a stalled connection to any Parliament API left the caller's
 /// `isLoading` state spinning forever instead of surfacing an error.
 const Duration _defaultHttpTimeout = Duration(seconds: 20);
@@ -455,20 +453,49 @@ class HansardApiService {
             final title =
                 _resolveOralQuestionsTitle(rawTitle, treeItem, rootSection);
 
-            debates.add(
-              Debate(
-                id: debateId,
-                title: title,
-                house: _resolveHouseLabel(currentHouse, section),
-                section: section,
-                orderIndex: orderIndex++,
-              ),
-            );
+            final departments =
+                _splitPrimeMinistersQuestions(rawTitle, treeItem, rootSection);
+            for (final (id, name) in departments ?? [(debateId, title)]) {
+              debates.add(
+                Debate(
+                  id: id,
+                  title: name,
+                  house: _resolveHouseLabel(currentHouse, section),
+                  section: section,
+                  orderIndex: orderIndex++,
+                ),
+              );
+            }
           }
         }
       }
     }
     return debates;
+  }
+
+  /// Ids of the Commons debates on [date] headed exactly [title].
+  Future<List<String>> findCommonsDebateIds(String date, String title) async {
+    final response = await _client.getTimed(
+      Uri.parse('$_baseUrl/overview/sectiontrees.json').replace(
+        queryParameters: {
+          'house': 'Commons',
+          'date': date,
+          'section': 'Debate',
+        },
+      ),
+      headers: {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) return const [];
+    final tree = jsonDecode(response.body);
+    if (tree is! List) return const [];
+    final wanted = title.trim().toLowerCase();
+    return [
+      for (final section in tree.whereType<Map<String, dynamic>>())
+        for (final item in (section['SectionTreeItems'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          if ((item['Title'] as String? ?? '').trim().toLowerCase() == wanted)
+            item['ExternalId'] as String? ?? '',
+    ].where((id) => id.isNotEmpty).toList();
   }
 
   /// Fetches all speeches for a single debate identified by [debateId].
@@ -492,7 +519,9 @@ class HansardApiService {
     );
   }
 
-  /// Fetches the raw debate tree for [debateId], or `null` on 404.
+  /// Fetches the raw debate tree for [debateId], or `null` when Hansard has
+  /// none: 404, or the 400 it gives for some listed entries (the petition
+  /// "Observations" root), which must not fail the whole day.
   ///
   /// Split from [parseDebateSpeeches] so a whole day's debates can be
   /// downloaded concurrently while still being parsed in document order —
@@ -505,7 +534,7 @@ class HansardApiService {
       headers: {'Accept': 'application/json'},
     );
 
-    if (response.statusCode == 404) return null;
+    if (response.statusCode == 404 || response.statusCode == 400) return null;
     if (response.statusCode != 200) {
       throw HansardApiException(
         'Failed to fetch debate $debateId: HTTP ${response.statusCode}',
@@ -852,6 +881,41 @@ class HansardApiService {
       return "Prime Minister's Questions";
     }
     return 'Departmental Questions: $departmentTitle';
+  }
+
+  /// On Wednesdays Hansard puts PMQs inside the same "Oral Answers to
+  /// Questions" root as the department answering before it. Returns each
+  /// department as its own `(id, title)` debate in that case, so PMQs can be
+  /// listed and opened by itself; otherwise null.
+  List<(String, String)>? _splitPrimeMinistersQuestions(
+    String rawTitle,
+    Map<String, dynamic> treeItem,
+    Map<String, dynamic> rootNode,
+  ) {
+    if (!_genericOralQuestionsTitles.contains(rawTitle.trim().toLowerCase())) {
+      return null;
+    }
+    final items = treeItem['SectionTreeItems'];
+    if (items is! List<dynamic>) return null;
+
+    final departments = <(String, String)>[];
+    var hasPrimeMinister = false;
+    for (final item in items.whereType<Map<String, dynamic>>()) {
+      if (item['ParentId'] != rootNode['Id']) continue;
+      final id = (item['ExternalId'] ?? item['externalId']) as String? ?? '';
+      final name = (item['Title'] as String?)?.trim() ?? '';
+      // Splitting must not lose a part of the root.
+      if (id.isEmpty || name.isEmpty) return null;
+      final isPrimeMinister = name.toLowerCase() == 'prime minister';
+      hasPrimeMinister = hasPrimeMinister || isPrimeMinister;
+      departments.add((
+        id,
+        isPrimeMinister
+            ? "Prime Minister's Questions"
+            : 'Departmental Questions: $name',
+      ));
+    }
+    return hasPrimeMinister && departments.length > 1 ? departments : null;
   }
 
   /// Returns the top-level debate nodes from a section tree.
@@ -1476,258 +1540,6 @@ class HansardApiException implements Exception {
 
   @override
   String toString() => 'HansardApiException: $message';
-}
-
-/// Exception thrown when a boundary API request fails.
-class BoundaryApiException implements Exception {
-  final String message;
-  const BoundaryApiException(this.message);
-
-  @override
-  String toString() => 'BoundaryApiException: $message';
-}
-
-/// Low-level HTTP client for UK boundary GeoJSON from ONS ArcGIS services.
-class BoundaryApiService {
-  static const String _constituencyServiceUrl =
-      'https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services/'
-      'Westminster_Parliamentary_Constituencies_July_2024_Boundaries_UK_BFE/'
-      'FeatureServer';
-  static const String _councilServiceUrl =
-      'https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services/'
-      'Local_Authority_Districts_December_2024_Boundaries_UK_BFC/FeatureServer';
-
-  final http.Client _client;
-
-  BoundaryApiService({http.Client? client})
-      : _client = client ?? http.Client();
-
-  Future<Map<String, dynamic>> fetchConstituencyBoundaries() => _fetchBoundaries(
-        _constituencyServiceUrl,
-        // ONS Westminster constituency code + name fields.
-        outFields: 'PCON24CD,PCON24NM',
-        // Constituencies are small areas, so the default 220 m tolerance still
-        // looked blocky when zoomed in. ~55 m gives crisp borders; the payload
-        // grows but parses off-isolate and renders fine at this count.
-        maxAllowableOffset: _constituencyMaxAllowableOffset,
-      );
-
-  /// One constituency's outline, matched case-insensitively on its 2024 name,
-  /// as a GeoJSON FeatureCollection. A single small request — unlike the
-  /// national layer — so a profile or constituency page can draw its seat
-  /// without downloading every boundary. `features` is empty when no seat has
-  /// that name.
-  Future<Map<String, dynamic>> fetchConstituencyBoundary(String name) async {
-    final escaped = name.trim().replaceAll("'", "''");
-    final uri = Uri.parse('$_constituencyServiceUrl/0/query').replace(
-      queryParameters: {
-        'where': "UPPER(PCON24NM)=UPPER('$escaped')",
-        'outFields': 'PCON24NM',
-        'returnGeometry': 'true',
-        'f': 'geojson',
-        'outSR': '4326',
-        'geometryPrecision': '5',
-        'maxAllowableOffset': _constituencyMaxAllowableOffset.toString(),
-      },
-    );
-    final response = await _get(uri);
-    if (response.statusCode != 200) {
-      throw BoundaryApiException(
-        'Boundary query failed (${response.statusCode}).',
-      );
-    }
-    return jsonDecode(response.body) as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> fetchCouncilBoundaries() => _fetchBoundaries(
-        _councilServiceUrl,
-        // ONS local-authority-district code + name fields.
-        outFields: 'LAD24CD,LAD24NM',
-      );
-
-  /// Cap on features requested per page. The server advertises a far larger
-  /// maxRecordCount (2000), but asking for that many detailed geometries in one
-  /// request makes the gateway exceed our timeout. A few island-heavy seats
-  /// (e.g. the Scottish isles) are so detailed that a single one takes ~30s to
-  /// simplify and serialise server-side regardless of page size, so we keep
-  /// pages small to bound how many heavy features can land in one request.
-  static const int _maxPageSize = 50;
-
-  /// How many pages to fetch at once. Kept low: the shared ArcGIS gateway slows
-  /// every in-flight request under load, which can push a heavy page past the
-  /// timeout, so modest parallelism buys speed without starving the slow ones.
-  static const int _pageConcurrency = 3;
-
-  /// Douglas–Peucker simplification tolerance (in `outSR` degrees) applied
-  /// server-side. Higher is blockier and lighter, lower is smoother and
-  /// heavier. ~0.002° ≈ 220 m keeps borders smooth without jagged stair-steps;
-  /// 0.01 (~1.1 km) made constituency outlines visibly blocky. The gateway's
-  /// per-page time is dominated by fixed simplification cost, not output size,
-  /// so finer detail here costs payload (parsed off-isolate) but not latency.
-  /// Councils use this default — but note the hosted council layer *ignores*
-  /// this parameter with `f=geojson` and returns full-resolution coastline
-  /// (~30 MB); `BoundaryService` re-simplifies client-side after parsing, so
-  /// this is best-effort payload reduction only.
-  static const double _defaultMaxAllowableOffset = 0.002;
-
-  /// Finer tolerance for constituencies (~55 m). They are small subdivisions
-  /// with far fewer vertices each than councils, so this sharpens their outlines
-  /// without the cache/render cost that the same value would impose on councils.
-  static const double _constituencyMaxAllowableOffset = 0.0005;
-
-  Future<Map<String, dynamic>> _fetchBoundaries(
-    String serviceUrl, {
-    required String outFields,
-    double maxAllowableOffset = _defaultMaxAllowableOffset,
-  }) async {
-    final layerUrl = '$serviceUrl/0';
-    // Order by the first requested field (the unique area code) so that
-    // resultOffset paging is stable.
-    final orderBy = outFields.split(',').first;
-    final serverMax = await _fetchMaxRecordCount(layerUrl);
-    final pageSize = math.min(serverMax, _maxPageSize);
-    final total = await _fetchCount(layerUrl);
-
-    final offsets = [for (var o = 0; o < total; o += pageSize) o];
-    final allFeatures = <Map<String, dynamic>>[];
-    // Fetch in concurrency-limited batches; offsets are ascending and
-    // Future.wait preserves order, so features stay correctly sequenced.
-    for (var i = 0; i < offsets.length; i += _pageConcurrency) {
-      final batch = offsets.skip(i).take(_pageConcurrency);
-      final pages = await Future.wait([
-        for (final offset in batch)
-          _fetchPage(
-            layerUrl,
-            offset: offset,
-            pageSize: pageSize,
-            outFields: outFields,
-            orderBy: orderBy,
-            maxAllowableOffset: maxAllowableOffset,
-          ),
-      ]);
-      for (final page in pages) {
-        allFeatures.addAll(page);
-      }
-    }
-    return {
-      'type': 'FeatureCollection',
-      'features': allFeatures,
-    };
-  }
-
-  /// Status codes worth retrying: ArcGIS's shared gateway returns these
-  /// intermittently under load, especially 504 on the larger geometry pages.
-  static const Set<int> _transientStatus = {429, 500, 502, 503, 504};
-  static const int _maxAttempts = 4;
-  // Generous: a handful of island-heavy constituencies take ~30s to render
-  // server-side even in a 50-feature page, so 30s timed them out. 60s gives
-  // those pages first-attempt headroom; the retry loop covers genuine stalls.
-  static const Duration _requestTimeout = Duration(seconds: 60);
-
-  /// GETs [uri], retrying transient gateway failures and network/timeouts with
-  /// exponential backoff. Permanent responses (e.g. 200, 404) return straight
-  /// away so callers can interpret them; only repeated transient failures throw.
-  Future<http.Response> _get(Uri uri) async {
-    Object? lastError;
-    for (var attempt = 1; attempt <= _maxAttempts; attempt++) {
-      try {
-        final response = await _client
-            .get(uri, headers: {'Accept': 'application/json'})
-            .timeout(_requestTimeout);
-        if (!_transientStatus.contains(response.statusCode)) {
-          return response;
-        }
-        lastError = BoundaryApiException(
-          'Boundary request failed (${response.statusCode}).',
-        );
-      } on TimeoutException {
-        lastError = const BoundaryApiException('Boundary request timed out.');
-      } on http.ClientException catch (e) {
-        lastError = BoundaryApiException('Boundary request failed: ${e.message}');
-      }
-      if (attempt < _maxAttempts) {
-        // 0.5s, 1s, 2s between attempts.
-        await Future<void>.delayed(
-          Duration(milliseconds: 500 * (1 << (attempt - 1))),
-        );
-      }
-    }
-    throw lastError is BoundaryApiException
-        ? lastError
-        : BoundaryApiException('Boundary request failed: $lastError');
-  }
-
-  Future<int> _fetchMaxRecordCount(String layerUrl) async {
-    final uri = Uri.parse('$layerUrl?f=pjson');
-    final response = await _get(uri);
-    if (response.statusCode != 200) {
-      throw BoundaryApiException(
-        'Boundary layer metadata failed (${response.statusCode}).',
-      );
-    }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return (body['maxRecordCount'] as num?)?.toInt() ?? 2000;
-  }
-
-  Future<int> _fetchCount(String layerUrl) async {
-    final uri = Uri.parse('$layerUrl/query').replace(
-      queryParameters: const {
-        'where': '1=1',
-        'returnCountOnly': 'true',
-        'f': 'json',
-      },
-    );
-    final response = await _get(uri);
-    if (response.statusCode != 200) {
-      throw BoundaryApiException(
-        'Boundary count query failed (${response.statusCode}).',
-      );
-    }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    final count = body['count'];
-    if (count is! num) {
-      throw const FormatException('Boundary count response is invalid.');
-    }
-    return count.toInt();
-  }
-
-  Future<List<Map<String, dynamic>>> _fetchPage(
-    String layerUrl, {
-    required int offset,
-    required int pageSize,
-    required String outFields,
-    required String orderBy,
-    required double maxAllowableOffset,
-  }) async {
-    final uri = Uri.parse('$layerUrl/query').replace(
-      queryParameters: {
-        'where': '1=1',
-        'outFields': outFields,
-        'returnGeometry': 'true',
-        'orderByFields': orderBy,
-        'f': 'geojson',
-        'outSR': '4326',
-        'resultOffset': offset.toString(),
-        'resultRecordCount': pageSize.toString(),
-        'geometryPrecision': '5',
-        'maxAllowableOffset': maxAllowableOffset.toString(),
-      },
-    );
-    final response = await _get(uri);
-    if (response.statusCode != 200) {
-      throw BoundaryApiException(
-        'Boundary query failed (${response.statusCode}).',
-      );
-    }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    final features = body['features'];
-    if (features is! List) {
-      throw const FormatException('Boundary query returned invalid features.');
-    }
-    return features.whereType<Map<String, dynamic>>().toList();
-  }
-
-  void dispose() => _client.close();
 }
 
 /// Thrown when the OpenCouncilData control table cannot be fetched.

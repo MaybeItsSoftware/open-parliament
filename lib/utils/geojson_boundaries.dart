@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:latlong2/latlong.dart';
 
@@ -140,19 +141,62 @@ LatLng _parsePoint(dynamic point) {
 /// collapses to its endpoints, letting the caller drop it as degenerate.
 List<LatLng> simplifyRing(List<LatLng> ring, double tolerance) {
   if (tolerance <= 0 || ring.length <= 4) return ring;
+  final keep = _douglasPeucker(
+    ring.length,
+    (i) => ring[i].longitude,
+    (i) => ring[i].latitude,
+    tolerance,
+  );
+  return [
+    for (var i = 0; i < ring.length; i++)
+      if (keep[i]) ring[i],
+  ];
+}
+
+/// [simplifyRing] for a projected ring stored as x, y, x, y, …
+Float32List simplifyFlatRing(Float32List ring, double tolerance) {
+  final length = ring.length ~/ 2;
+  if (tolerance <= 0 || length <= 4) return ring;
+  final keep = _douglasPeucker(
+    length,
+    (i) => ring[i * 2],
+    (i) => ring[i * 2 + 1],
+    tolerance,
+  );
+  return Float32List.fromList([
+    for (var i = 0; i < length; i++)
+      if (keep[i]) ...[ring[i * 2], ring[i * 2 + 1]],
+  ]);
+}
+
+List<bool> _douglasPeucker(
+  int length,
+  double Function(int) x,
+  double Function(int) y,
+  double tolerance,
+) {
   final toleranceSq = tolerance * tolerance;
-  final keep = List<bool>.filled(ring.length, false);
+  final keep = List<bool>.filled(length, false);
   keep[0] = true;
-  keep[ring.length - 1] = true;
+  keep[length - 1] = true;
   // Explicit work stack of (start, end) ranges: coastline rings run to
   // 100k+ points, deeper than recursion comfortably allows.
-  final ranges = <(int, int)>[(0, ring.length - 1)];
+  final ranges = <(int, int)>[(0, length - 1)];
   while (ranges.isNotEmpty) {
     final (start, end) = ranges.removeLast();
+    final ax = x(start), ay = y(start);
+    final bx = x(end) - ax, by = y(end) - ay;
+    final lengthSq = bx * bx + by * by;
     var maxDistanceSq = 0.0;
     var farthest = -1;
     for (var i = start + 1; i < end; i++) {
-      final d = _segmentDistanceSq(ring[i], ring[start], ring[end]);
+      var dx = x(i) - ax, dy = y(i) - ay;
+      if (lengthSq != 0) {
+        final t = ((dx * bx + dy * by) / lengthSq).clamp(0.0, 1.0);
+        dx -= bx * t;
+        dy -= by * t;
+      }
+      final d = dx * dx + dy * dy;
       if (d > maxDistanceSq) {
         maxDistanceSq = d;
         farthest = i;
@@ -165,30 +209,5 @@ List<LatLng> simplifyRing(List<LatLng> ring, double tolerance) {
         ..add((farthest, end));
     }
   }
-  return [
-    for (var i = 0; i < ring.length; i++)
-      if (keep[i]) ring[i],
-  ];
-}
-
-/// Squared distance in degree space from [p] to the segment [a]–[b].
-double _segmentDistanceSq(LatLng p, LatLng a, LatLng b) {
-  var x = a.longitude;
-  var y = a.latitude;
-  var dx = b.longitude - x;
-  var dy = b.latitude - y;
-  if (dx != 0 || dy != 0) {
-    final t =
-        ((p.longitude - x) * dx + (p.latitude - y) * dy) / (dx * dx + dy * dy);
-    if (t > 1) {
-      x = b.longitude;
-      y = b.latitude;
-    } else if (t > 0) {
-      x += dx * t;
-      y += dy * t;
-    }
-  }
-  dx = p.longitude - x;
-  dy = p.latitude - y;
-  return dx * dx + dy * dy;
+  return keep;
 }

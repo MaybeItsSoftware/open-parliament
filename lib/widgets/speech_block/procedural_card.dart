@@ -18,7 +18,11 @@ class ProceduralCard extends StatefulWidget {
   final Member? member;
   final VoidCallback? onMemberTap;
 
+  /// Which House's Standing Orders a mention refers to.
+  final bool lords;
+
   const ProceduralCard({
+    this.lords = false,
     super.key,
     required this.speech,
     this.searchQuery = '',
@@ -48,8 +52,10 @@ class _ProceduralCardState extends State<ProceduralCard> {
     final rawText = widget.speech.speechText.trim();
     final formattedText = _formatProceduralContent(rawText);
     final badgeInfo = _detectBadgeInfo(rawText);
-    final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(rawText);
+    final standingOrders = StandingOrderHelpers.detectStandingOrders(
+      rawText,
+      house: widget.lords ? 'Lords' : 'Commons',
+    );
 
     final lower = rawText.toLowerCase();
     final isSubstantialClause = rawText.length > 160 ||

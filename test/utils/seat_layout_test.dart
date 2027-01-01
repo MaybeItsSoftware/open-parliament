@@ -1,57 +1,53 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_parliament/models/member.dart';
 import 'package:open_parliament/utils/seat_layout.dart';
-import 'package:open_parliament/viewmodels/house_seating_viewmodel.dart' show HouseType;
 
 void main() {
-  test('buildHemicycleLayout returns empty for zero seats', () {
-    expect(buildHemicycleLayout(0), isEmpty);
+  test('a full Commons fits, government left of opposition', () {
+    final plan = planChamber(
+      government: 405,
+      opposition: 244,
+      width: 336,
+      height: 524,
+    );
+    expect(plan.columns, 11);
+    expect(plan.government, hasLength(405));
+    expect(plan.opposition, hasLength(244));
+    for (final p in plan.government) {
+      expect(p.dx, greaterThanOrEqualTo(0));
+      expect(p.dx + plan.seat, lessThan(168));
+      expect(p.dy + plan.seat, lessThanOrEqualTo(524));
+    }
+    for (final p in plan.opposition) {
+      expect(p.dx, greaterThan(168));
+      expect(p.dx + plan.seat, lessThanOrEqualTo(336));
+    }
+    expect({...plan.government, ...plan.opposition}, hasLength(649));
   });
 
-  test('buildHemicycleLayout returns positions in bounds', () {
-    final positions = buildHemicycleLayout(120);
-    expect(positions, hasLength(120));
-    for (final p in positions) {
-      expect(p.dx, inInclusiveRange(0.0, 1.0));
-      expect(p.dy, inInclusiveRange(0.0, 1.0));
+  test('crossbenchers sit below the two sides', () {
+    final plan = planChamber(
+      government: 200,
+      opposition: 400,
+      crossbench: 180,
+      width: 336,
+      height: 524,
+    );
+    final lowest = plan.opposition.last.dy;
+    for (final p in plan.crossbench) {
+      expect(p.dy, greaterThan(lowest));
+      expect(p.dx, greaterThanOrEqualTo(0));
+      expect(p.dy + plan.seat, lessThanOrEqualTo(524));
     }
   });
 
-  test('buildHemicycleLayout handles small counts', () {
-    final positions = buildHemicycleLayout(5);
-    expect(positions, hasLength(5));
-  });
-
-  test('buildChamberLayout returns empty for empty members', () {
-    expect(buildChamberLayout(house: HouseType.commons, members: []), isEmpty);
-  });
-
-  test('buildChamberLayout returns positions in bounds for Commons', () {
-    final members = [
-      const Member(id: 1, name: 'Speaker', party: 'Speaker', partyAbbreviation: 'Spk'),
-      const Member(id: 2, name: 'Labour MP', party: 'Labour', partyAbbreviation: 'Lab'),
-      const Member(id: 3, name: 'Conservative MP', party: 'Conservative', partyAbbreviation: 'Con'),
-    ];
-    final positions = buildChamberLayout(house: HouseType.commons, members: members);
-    expect(positions, hasLength(3));
-    for (final p in positions) {
-      expect(p.dx, inInclusiveRange(0.0, 1.0));
-      expect(p.dy, inInclusiveRange(0.0, 1.0));
-    }
-  });
-
-  test('buildChamberLayout returns positions in bounds for Lords', () {
-    final members = [
-      const Member(id: 1, name: 'Speaker', party: 'Speaker', partyAbbreviation: 'Spk'),
-      const Member(id: 2, name: 'Labour Lord', party: 'Labour', partyAbbreviation: 'Lab'),
-      const Member(id: 3, name: 'Conservative Lord', party: 'Conservative', partyAbbreviation: 'Con'),
-      const Member(id: 4, name: 'Crossbench Lord', party: 'Crossbench', partyAbbreviation: 'CB'),
-    ];
-    final positions = buildChamberLayout(house: HouseType.lords, members: members);
-    expect(positions, hasLength(4));
-    for (final p in positions) {
-      expect(p.dx, inInclusiveRange(0.0, 1.0));
-      expect(p.dy, inInclusiveRange(0.0, 1.0));
-    }
+  test('an empty chamber has no seats', () {
+    final plan = planChamber(
+      government: 0,
+      opposition: 0,
+      width: 336,
+      height: 524,
+    );
+    expect(plan.government, isEmpty);
+    expect(plan.size.height, 0);
   });
 }

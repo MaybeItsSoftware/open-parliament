@@ -24,6 +24,11 @@ class SavedSpeechesService extends ChangeNotifier {
 
   bool isSaved(String speechId) => _byId.containsKey(speechId);
 
+  /// Whether exactly these words are saved. A bookmark holding only part of
+  /// the speech under the same id doesn't count.
+  bool holds(SavedSpeech speech) =>
+      _byId[speech.speechId]?.speechText == speech.speechText;
+
   /// Loads persisted bookmarks. Call once at startup before `runApp`.
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -46,7 +51,7 @@ class SavedSpeechesService extends ChangeNotifier {
 
   /// Toggles the bookmark for [speech]. Returns the new saved state.
   Future<bool> toggle(SavedSpeech speech) async {
-    final nowSaved = !_byId.containsKey(speech.speechId);
+    final nowSaved = !holds(speech);
     if (nowSaved) {
       _byId[speech.speechId] = speech;
     } else {

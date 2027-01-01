@@ -1,6 +1,6 @@
 name: open_parliament
 description: Read UK Parliament debates word for word from Hansard, follow MPs and bills, and see who runs your council.
-version: 0.11.2+1102
+version: 1.2.0+10200
 publish_to: none
 
 environment:
@@ -20,6 +20,9 @@ dependencies:
 
   # HTTP requests to Parliament APIs
   http: ^1.2.0
+
+  # Legislation.gov.uk feeds and Act text
+  xml: ">=6.5.0 <8.0.0"
 
   # Local SQLite storage (local-first data strategy)
   sqflite: ^2.3.3
@@ -43,9 +46,9 @@ dependencies:
 
   # Constituency map on member profile page
   flutter_map: ^7.0.0
+  # Triangulates the map's boundary fills (also used by flutter_map itself).
+  dart_earcut: ^1.1.0
   latlong2: ^0.9.0
-  flutter_map_tile_caching: ^10.0.0
-
   # Open external URLs (e.g. parliamentlive.tv) in the system browser
   url_launcher: ^6.3.0
 
@@ -56,8 +59,12 @@ dependencies:
   webview_flutter: ^4.10.0
   webview_flutter_android: ^4.11.0
   webview_flutter_wkwebview: ^3.24.5
+  vector_map_tiles: ^8.0.0
+  vector_tile_renderer: ^5.2.1
 
 dev_dependencies:
+  webview_flutter_platform_interface: ^2.13.0
+  share_plus_platform_interface: ^5.0.0
   sentry_dart_plugin: ^3.4.0
   flutter_test:
     sdk: flutter
@@ -76,8 +83,11 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/boundaries/
     - assets/env/
     - assets/branding/icon.png
+    - assets/cutouts/
+    - assets/cutouts/variants/
 
 sentry:
   upload_debug_symbols: true

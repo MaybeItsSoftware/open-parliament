@@ -1,185 +1,155 @@
-// Temporary perf probe for the Control Map fix — not part of the app.
-// Runs the real map on macOS, performs timed drags, and reports frame
-// timings + point counts. Delete after verification.
+// Frame timings for the national map: load, pan, zoom and tap. Not run in CI.
+//
+// A plain entrypoint rather than a widget test, so that errors the tile library
+// throws while zooming are logged instead of ending the run:
+//
+//   flutter run --profile -d <device> -t integration_test/map_perf_probe.dart
+//
+// Results are printed as lines starting "PERF".
 // ignore_for_file: avoid_print
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_map_tile_caching/flutter_map_tile_caching.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import 'package:open_parliament/services/parliamentary_data_service.dart';
-import 'package:open_parliament/utils/map_tiles.dart';
 import 'package:open_parliament/views/constituency_map_view.dart';
 
-final GlobalKey _shotKey = GlobalKey();
-
-Future<void> _saveShot(String name) async {
-  final boundary =
-      _shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final image = await boundary.toImage(pixelRatio: 1.0);
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-  final dir = Platform.environment['MAP_PROBE_OUT'] ?? '/tmp';
-  final file = File('$dir/$name.png');
-  await file.writeAsBytes(bytes!.buffer.asUint8List());
-  print('--- screenshot: ${file.path} (${bytes.lengthInBytes} bytes) ---');
-}
-
-class _Timings {
-  final List<FrameTiming> frames = [];
-  late final TimingsCallback _cb = frames.addAll;
-  void start() => SchedulerBinding.instance.addTimingsCallback(_cb);
-  void stop() => SchedulerBinding.instance.removeTimingsCallback(_cb);
-
-  void report(String label) {
-    if (frames.isEmpty) {
-      print('--- $label: no frames captured ---');
-      return;
-    }
-    final totalsMs = frames
-        .map((f) => f.totalSpan.inMicroseconds / 1000.0)
-        .toList()
-      ..sort();
-    final buildsMs = frames
-        .map((f) => f.buildDuration.inMicroseconds / 1000.0)
-        .toList()
-      ..sort();
-    double p(List<double> xs, double q) => xs[(xs.length * q).floor().clamp(0, xs.length - 1)];
-    final avg = totalsMs.reduce((a, b) => a + b) / totalsMs.length;
-    final over32 = totalsMs.where((t) => t > 32).length;
-    print('--- $label: ${frames.length} frames | total avg ${avg.toStringAsFixed(1)}ms '
-        'p95 ${p(totalsMs, 0.95).toStringAsFixed(1)}ms max ${totalsMs.last.toStringAsFixed(1)}ms | '
-        'build max ${buildsMs.last.toStringAsFixed(1)}ms | ${over32}x >32ms ---');
+Future<void> _measure(String label, Future<void> Function() body) async {
+  final frames = <FrameTiming>[];
+  void add(List<FrameTiming> t) => frames.addAll(t);
+  SchedulerBinding.instance.addTimingsCallback(add);
+  await body();
+  // Timings are delivered in batches, up to 100 ms late in profile mode.
+  await Future<void>.delayed(const Duration(milliseconds: 1200));
+  SchedulerBinding.instance.removeTimingsCallback(add);
+  if (frames.isEmpty) {
+    print('PERF $label: no frames');
+    return;
   }
-}
-
-int _totalPolygonPoints(WidgetTester tester) {
-  var points = 0;
-  var polygons = 0;
-  for (final w in tester.widgetList(
-    find.byWidgetPredicate((w) => w is PolygonLayer),
-  )) {
-    final layer = w as PolygonLayer;
-    polygons += layer.polygons.length;
-    for (final p in layer.polygons) {
-      points += p.points.length;
-      for (final h in p.holePointsList ?? const <List<Object>>[]) {
-        points += h.length;
-      }
-    }
+  String stats(Duration Function(FrameTiming) of) {
+    final ms = frames.map((f) => of(f).inMicroseconds / 1000).toList()..sort();
+    final avg = ms.reduce((a, b) => a + b) / ms.length;
+    double p(double q) => ms[(ms.length * q).floor().clamp(0, ms.length - 1)];
+    return 'avg ${avg.toStringAsFixed(1)} p90 ${p(0.9).toStringAsFixed(1)} '
+        'worst ${ms.last.toStringAsFixed(1)}';
   }
-  print('--- polygons on map: $polygons, total points: $points ---');
-  return points;
+
+  final slow = frames
+      .where((f) =>
+          f.buildDuration.inMicroseconds > 16700 ||
+          f.rasterDuration.inMicroseconds > 16700)
+      .length;
+  print('PERF $label: ${frames.length} frames, $slow over 16.7ms | '
+      'ui ${stats((f) => f.buildDuration)} | '
+      'raster ${stats((f) => f.rasterDuration)}');
 }
 
-Future<void> _waitForPolygons(WidgetTester tester) async {
+Future<void> _waitForMap(LiveWidgetController tester) async {
   final sw = Stopwatch()..start();
-  while (sw.elapsed < const Duration(minutes: 3)) {
-    await tester.pump(const Duration(milliseconds: 500));
-    if (find.byWidgetPredicate((w) => w is PolygonLayer).evaluate().isNotEmpty) {
-      print('--- polygons appeared after ${sw.elapsed.inMilliseconds}ms ---');
-      // Let tiles/labels settle a little.
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 250));
-      }
-      return;
-    }
+  while (find.byType(FlutterMap).evaluate().isEmpty ||
+      find.byType(CircularProgressIndicator).evaluate().isNotEmpty) {
+    if (sw.elapsed > const Duration(minutes: 5)) throw StateError('map never loaded');
+    await tester.pump(const Duration(milliseconds: 50));
   }
-  fail('Polygon layer never appeared');
 }
 
-Future<void> _dragAbout(WidgetTester tester, Finder map) async {
-  // A sequence of real-speed drags in different directions, like a user
-  // panning around the country.
-  const moves = [
-    Offset(-140, -90),
-    Offset(120, 60),
-    Offset(0, 140),
-    Offset(-80, -120),
-  ];
-  for (final move in moves) {
-    await tester.timedDrag(map, move, const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 250));
+Future<void> _settle(LiveWidgetController tester, [int seconds = 6]) async {
+  for (var i = 0; i < seconds * 4; i++) {
     await tester.pump(const Duration(milliseconds: 250));
   }
 }
 
-void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-
-  testWidgets('control map pan/zoom performance probe', (tester) async {
-    final rootDirectory = await getApplicationSupportDirectory();
-    await FMTCObjectBoxBackend().initialise(rootDirectory: rootDirectory.path);
-    await const FMTCStore(cartoLightCacheName).manage.create();
-    await const FMTCStore(cartoBaseCacheName).manage.create();
-    await const FMTCStore(cartoLabelsCacheName).manage.create();
-
-    final service = ParliamentaryDataService();
-
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: _shotKey,
-        child: Provider<ParliamentaryDataService>.value(
-          value: service,
-          child: const MaterialApp(home: ConstituencyMapView()),
-        ),
-      ),
-    );
-
-    // ---- Constituency mode ----
-    final loadWatch = Stopwatch()..start();
-    await _waitForPolygons(tester);
-    print('--- constituency mode ready in ${loadWatch.elapsedMilliseconds}ms ---');
-    _totalPolygonPoints(tester);
-
-    final map = find.byType(FlutterMap);
-    final constituencyTimings = _Timings()..start();
-    await _dragAbout(tester, map);
-    await tester.pump(const Duration(seconds: 1));
-    constituencyTimings.stop();
-    constituencyTimings.report('constituency drag');
-
-    // Tap somewhere over England (south-east of the initial UK-centre view)
-    // and expect the selection drawer to slide up.
-    final center = tester.getCenter(map);
-    await tester.tapAt(center + const Offset(50, 110));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 200));
+Future<void> _pan(LiveWidgetController tester) async {
+  final map = find.byType(FlutterMap);
+  for (var round = 0; round < 2; round++) {
+    for (final move in const [
+      Offset(-140, -90),
+      Offset(120, 60),
+      Offset(0, 140),
+      Offset(-80, -120),
+    ]) {
+      await tester.timedDrag(map, move, const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 100));
     }
-    final drawerShown = find.text('MP details').evaluate().isNotEmpty ||
-        find.text('Constituency').evaluate().isNotEmpty;
-    print('--- selection drawer shown: $drawerShown ---');
-    await _saveShot('map_constituency_selected');
+  }
+}
 
-    // Panning with the drawer open must not rebuild the base layer either.
-    final selectedTimings = _Timings()..start();
-    await tester.timedDrag(map, const Offset(-100, -60), const Duration(milliseconds: 400));
+Future<void> _zoom(LiveWidgetController tester) async {
+  final center = tester.getCenter(find.byType(FlutterMap));
+  Future<void> pinch(double from, double to) async {
+    final a = await tester.startGesture(center - Offset(from, 0), pointer: 7);
+    final b = await tester.startGesture(center + Offset(from, 0), pointer: 8);
+    for (var i = 1; i <= 60; i++) {
+      final d = from + (to - from) * i / 60;
+      await a.moveTo(center - Offset(d, 0));
+      await b.moveTo(center + Offset(d, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await a.up();
+    await b.up();
     await tester.pump(const Duration(milliseconds: 500));
-    selectedTimings.stop();
-    selectedTimings.report('drag with selection open');
+  }
 
-    // ---- Council mode ----
+  await pinch(30, 150);
+  await pinch(30, 150);
+  await pinch(150, 30);
+  await pinch(150, 30);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final service = ParliamentaryDataService();
+  final loadWatch = Stopwatch()..start();
+  runApp(
+    Provider<ParliamentaryDataService>.value(
+      value: service,
+      child: const MaterialApp(home: ConstituencyMapView()),
+    ),
+  );
+  final tester = LiveWidgetController(WidgetsBinding.instance);
+  await WidgetsBinding.instance.endOfFrame;
+  await _measure('load', () async {
+    await _waitForMap(tester);
+    print('PERF constituencies ready in ${loadWatch.elapsedMilliseconds}ms');
+    await _settle(tester, 2);
+  });
+  await _settle(tester);
+
+  await _measure('constituency pan', () => _pan(tester));
+  await _settle(tester, 3);
+  await _measure('constituency zoom', () => _zoom(tester));
+
+  // Zoomed into London, where the seats are smallest and densest.
+  final controller =
+      tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+  controller.move(const LatLng(51.5, -0.12), 9.5);
+  await _settle(tester);
+  await _measure('london pan', () => _pan(tester));
+
+  controller.move(const LatLng(54.6, -3.4), 5.3);
+  await _settle(tester, 3);
+  await _measure('tap to select', () async {
+    await tester.tapAt(
+        tester.getCenter(find.byType(FlutterMap)) + const Offset(30, 90));
+    await _settle(tester, 2);
+  });
+  final close = find.byIcon(Icons.close);
+  if (close.evaluate().isNotEmpty) await tester.tap(close.last);
+  await _settle(tester, 2);
+
+  final councilWatch = Stopwatch()..start();
+  await _measure('council load', () async {
     await tester.tap(find.text('Councils'));
-    final councilWatch = Stopwatch()..start();
-    await _waitForPolygons(tester);
-    print('--- council mode ready in ${councilWatch.elapsedMilliseconds}ms ---');
-    _totalPolygonPoints(tester);
-
-    final councilTimings = _Timings()..start();
-    await _dragAbout(tester, map);
-    await tester.pump(const Duration(seconds: 1));
-    councilTimings.stop();
-    councilTimings.report('council drag');
-    await _saveShot('map_council');
-
-    service.dispose();
-  }, timeout: const Timeout(Duration(minutes: 10)));
+    await tester.pump(const Duration(milliseconds: 50));
+    await _waitForMap(tester);
+    print('PERF councils ready in ${councilWatch.elapsedMilliseconds}ms');
+    await _settle(tester, 2);
+  });
+  controller.move(const LatLng(54.6, -3.4), 5.3);
+  await _settle(tester);
+  await _measure('council pan', () => _pan(tester));
+  print('PERF done');
 }

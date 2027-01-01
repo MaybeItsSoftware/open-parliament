@@ -3,6 +3,14 @@ import '../utils/speech_timecodes.dart';
 /// A single speech contribution made by a Member during a Parliamentary sitting.
 class Speech {
   final String id;
+
+  /// Hansard's public id for this contribution, used to link to it. Empty on
+  /// rows cached before it was stored.
+  final String externalId;
+
+  /// A question's reference number, which Hansard prints beside it. Empty when
+  /// there is none; `null` on rows cached before it was stored.
+  final String? uin;
   final String debateId;
   final String debateTitle;
 
@@ -23,8 +31,26 @@ class Speech {
   final String? timecode;
   final int orderIndex;
 
+  /// A further paragraph of the speech in the row above, which needs no name
+  /// of its own. Worked out on read, never stored.
+  final bool isContinuation;
+
+  /// Given back to its speaker by position, so it is part of the speech that
+  /// started above, even if someone interrupted in between. Never stored.
+  final bool isFollowOn;
+
+  /// Words repeated from the other House, printed without naming anyone.
+  /// Worked out on read, never stored.
+  final bool isQuotedText;
+
+  /// On repeated words, who first said them in the Commons, as Hansard names
+  /// them there. Looked up when the debate is opened, never stored.
+  final String quotedFrom;
+
   const Speech({
     required this.id,
+    this.externalId = '',
+    this.uin,
     required this.debateId,
     required this.debateTitle,
     this.rootDebateId,
@@ -36,7 +62,65 @@ class Speech {
     required this.speechText,
     this.timecode,
     required this.orderIndex,
+    this.isContinuation = false,
+    this.isQuotedText = false,
+    this.isFollowOn = false,
+    this.quotedFrom = '',
   });
+
+  /// This paragraph as part of [speaker]'s speech.
+  Speech attributedAs(Speech speaker, {required bool isContinuation}) => Speech(
+        id: id,
+        externalId: externalId,
+        uin: uin,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberId: speaker.memberId,
+        memberName: speaker.memberName,
+        attributedTo: speaker.attributedTo,
+        speechText: speechText,
+        timecode: timecode,
+        orderIndex: orderIndex,
+        isContinuation: isContinuation,
+        isFollowOn: true,
+      );
+
+  Speech withText(String text, {required String hrsTag}) => Speech(
+        id: id,
+        externalId: externalId,
+        uin: uin,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberName: memberName,
+        attributedTo: attributedTo,
+        speechText: text,
+        timecode: timecode,
+        orderIndex: orderIndex,
+      );
+
+  Speech asQuotedText({String from = ''}) => Speech(
+        id: id,
+        externalId: externalId,
+        uin: uin,
+        debateId: debateId,
+        debateTitle: debateTitle,
+        rootDebateId: rootDebateId,
+        itemType: itemType,
+        hrsTag: hrsTag,
+        memberName: memberName,
+        attributedTo: attributedTo,
+        speechText: speechText,
+        timecode: timecode,
+        orderIndex: orderIndex,
+        isQuotedText: true,
+        quotedFrom: from,
+      );
 
   /// Parses a speech from the Hansard debates API JSON response.
   ///
@@ -73,6 +157,8 @@ class Speech {
       id: _asString(json['ItemId']) ??
           _asString(json['id']) ??
           '${debateId}_$orderIndex',
+      externalId: _asString(json['ExternalId']) ?? '',
+      uin: _asString(json['UIN']) ?? '',
       debateId: debateId,
       debateTitle: debateTitle,
       rootDebateId: rootDebateId,
@@ -91,6 +177,8 @@ class Speech {
   factory Speech.fromDb(Map<String, dynamic> row) {
     return Speech(
       id: (row['id'] as String?) ?? '',
+      externalId: (row['external_id'] as String?) ?? '',
+      uin: row['uin'] as String?,
       debateId: (row['debate_id'] as String?) ?? '',
       debateTitle: (row['debate_title'] as String?) ?? '',
       rootDebateId: row['root_debate_id'] as String?,
@@ -108,6 +196,8 @@ class Speech {
   /// Serialises this speech for insertion into SQLite.
   Map<String, dynamic> toDb() => {
         'id': id,
+        'external_id': externalId,
+        'uin': uin,
         'debate_id': debateId,
         'debate_title': debateTitle,
         'root_debate_id': rootDebateId,
@@ -142,6 +232,7 @@ class Speech {
   /// True when the text marks a procedural event or decision outcome (verbal vote outcome,
   /// question put, bill stage result, amendment disposition, etc.) without being a spoken speech.
   bool get isEventTag {
+    if (isQuotedText) return false;
     if (hasNamedSpeaker && !isCollectiveSpeaker) return false;
     final t = speechText.trim();
     if (t.isEmpty) return false;
@@ -160,14 +251,11 @@ class Speech {
       return true;
     }
 
-    if (t.endsWith('agreed to.') ||
-        t.endsWith('negatived.') ||
-        t.endsWith('disagreed to.') ||
-        t.endsWith('withdrawn.') ||
-        t.endsWith('read a Second time.') ||
-        t.endsWith('read the Third time.') ||
-        t.endsWith('added to the Bill.') ||
-        t.endsWith('stand part of the Bill.')) {
+    // How a decision line ends is also how a sentence in a speech or a clause
+    // of a bill can end, so those are ruled out first.
+    if (_decisionEnding.hasMatch(t) &&
+        !_quotationOrSubsection.hasMatch(t) &&
+        !_firstPerson.hasMatch(t)) {
       return true;
     }
 
@@ -184,22 +272,23 @@ class Speech {
   /// True when the speech text is a stage direction / action (e.g. "rose—").
   ///
   /// These are attributed to a member but describe a physical action rather
-  /// than spoken words. They end with an em-dash and are very short.
-  bool get isAction {
-    final t = speechText.trim();
-    if (t.isEmpty) return false;
-    if (!t.endsWith('—')) return false;
-    // Must be short — real speeches don't end mid-sentence with an em-dash.
-    if (t.length > 80) return false;
-    return true;
-  }
+  /// than spoken words. A broken-off sentence ("I think that—") and a clause
+  /// leading into its subsections also end in an em-dash, so only the
+  /// directions Hansard actually prints count.
+  bool get isAction =>
+      hasNamedSpeaker && _stageDirection.hasMatch(speechText.trim());
+
+  /// A passing interruption that leaves the person speaking on their feet.
+  bool get isInterjection => isCollectiveSpeaker || isAction;
 
   /// True when the speech text is a division (vote) result line.
   ///
   /// Format from the API: `index|time|ayes|noes|description|result||...`
   bool get isDivision {
     final t = speechText.trim();
-    return RegExp(r'^\d+\|\d{1,2}:\d{2}').hasMatch(t);
+    // Deferred divisions have no time and print "0" in its place.
+    return RegExp(r'^\d+\|(\d{1,2}:\d{2}|0)\|\d+\|\d+\|').hasMatch(t) ||
+        RegExp(r'^\d+\|\d{1,2}:\d{2}').hasMatch(t);
   }
 
   bool get hasNamedSpeaker {
@@ -219,7 +308,8 @@ class Speech {
   bool get isTabledBy => hrsTag.toLowerCase() == 'hs_tabledby';
   bool get isProcedureOutcome => hrsTag.toLowerCase() == 'hs_procedure';
 
-  bool get isProceduralText => !isTimestamp && !hasNamedSpeaker;
+  bool get isProceduralText =>
+      !isTimestamp && !hasNamedSpeaker && !isQuotedText;
 
   /// True for the boilerplate "The House met at …" / "The Committee met at …"
   /// procedural opener that normally fills its own one-speech debate.
@@ -343,6 +433,16 @@ class Speech {
     final m = ((seconds % 3600) ~/ 60).toString().padLeft(2, '0');
     return '$h:$m';
   }
+
+  static final _decisionEnding = RegExp(
+    r'(agreed to|negatived|withdrawn|read a Second time|read the Third time|'
+    r'added to the Bill|stand part of the Bill)\.$',
+  );
+  static final _quotationOrSubsection = RegExp('^["“‘(\']');
+  static final _firstPerson = RegExp(r'\b(I|we|We|my|My|our|Our|you|You)\b');
+  static final _stageDirection = RegExp(
+    r'^(rose|indicated\b[^—]{0,40}|signified\b[^—]{0,40})\s*—$',
+  );
 
   /// Strips basic HTML tags and decodes common HTML entities to plain text.
   static String _stripHtml(String html) {

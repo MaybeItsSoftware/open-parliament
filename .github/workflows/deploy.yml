@@ -142,6 +142,11 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Unpack portrait cutouts
+        run: bash scripts/unpack-cutouts.sh
+        env:
+          CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
+
       - name: Write .env for release build
         run: |
           mkdir -p assets/env
@@ -161,7 +166,7 @@ jobs:
       - name: Upload dSYMs to Sentry
         if: env.SENTRY_AUTH_TOKEN != ''
         run: |
-          brew install getsentry/tools/sentry-cli
+          curl -sL https://sentry.io/get-cli/ | bash
           sentry-cli debug-files upload \
             --include-sources \
             build/ios/archive/Runner.xcarchive/dSYMs
@@ -209,6 +214,11 @@ jobs:
 
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Unpack portrait cutouts
+        run: bash scripts/unpack-cutouts.sh
+        env:
+          CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
 
       - name: Write .env for release build
         run: |

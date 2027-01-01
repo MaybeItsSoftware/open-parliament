@@ -190,7 +190,7 @@ class _CouncilViewState extends State<CouncilView> {
                   const InteractionOptions(flags: InteractiveFlag.all),
             ),
             children: [
-              buildCartoLightTileLayer(context),
+              buildMapTileLayer(),
               PolygonLayer(
                 polygonCulling: true,
                 simplificationTolerance: 0.5,
@@ -207,6 +207,7 @@ class _CouncilViewState extends State<CouncilView> {
                     ),
                 ],
               ),
+              const MapCredit(),
             ],
           ),
         ),

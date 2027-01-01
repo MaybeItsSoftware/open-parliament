@@ -10,6 +10,7 @@ import 'speech_block/committee_roster_card.dart';
 import 'speech_block/division_result_card.dart';
 import 'speech_block/highlighted_text.dart';
 import 'speech_block/in_chair_banner.dart';
+import 'speech_block/order_row.dart';
 import 'speech_block/procedural_card.dart';
 import 'speech_block/speaker_contribution_card.dart';
 
@@ -32,6 +33,24 @@ class SpeechBlock extends StatelessWidget {
   /// Empty when not searching.
   final String searchQuery;
 
+  /// The speech was made in the Lords, which words its votes differently.
+  final bool lords;
+
+  /// The next row is more of this speech, so no rule is drawn between them.
+  final bool continuesBelow;
+
+  /// First row of words repeated from the Commons, so it says whose they are.
+  final bool opensQuote;
+
+  /// Opens the voting list for a division, given its number that day.
+  final ValueChanged<int>? onSeeVotes;
+
+  /// Opens save and send choices for the whole speech.
+  final VoidCallback? onMore;
+
+  /// These words are a question.
+  final bool isQuestion;
+
   const SpeechBlock({
     super.key,
     required this.speech,
@@ -39,13 +58,23 @@ class SpeechBlock extends StatelessWidget {
     this.timeLabel,
     this.onMemberTap,
     this.searchQuery = '',
+    this.lords = false,
+    this.onSeeVotes,
+    this.continuesBelow = false,
+    this.opensQuote = false,
+    this.onMore,
+    this.isQuestion = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (speech.isDivision) {
-      return DivisionResultCard(rawSpeechText: speech.speechText);
+      return DivisionResultCard(
+        rawSpeechText: speech.speechText,
+        lords: lords,
+        onSeeVotes: onSeeVotes,
+      );
     }
     if (speech.isPrayers) {
       return _buildPrayersBanner(theme);
@@ -59,8 +88,19 @@ class SpeechBlock extends StatelessWidget {
     if (speech.isCollectiveSpeaker) {
       return _buildCollectiveSpeaker(theme);
     }
+    if (speech.isQuotedText) {
+      return _buildQuotedText(theme);
+    }
     if (speech.isProceduralText) {
       return _buildProceduralRow(context, theme);
+    }
+    if (OrderRow.matches(speech, member)) {
+      return OrderRow(
+        speech: speech,
+        member: member,
+        onMemberTap: onMemberTap,
+        searchQuery: searchQuery,
+      );
     }
     return SpeakerContributionCard(
       speech: speech,
@@ -68,8 +108,51 @@ class SpeechBlock extends StatelessWidget {
       timeLabel: timeLabel,
       onMemberTap: onMemberTap,
       searchQuery: searchQuery,
+      continuesBelow: continuesBelow,
+      lords: lords,
+      onMore: onMore,
+      isQuestion: isQuestion,
     );
   }
+
+  /// Spoken words with nobody to put them to: a statement repeated from the
+  /// other House.
+  Widget _buildQuotedText(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (opensQuote && speech.quotedFrom.isNotEmpty) ...[
+              Text(
+                'Words of ${_midSentence(speech.quotedFrom)}, in the Commons',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+            HighlightedText(
+              speech.speechText.trim(),
+              query: searchQuery,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14.5,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _midSentence(String attribution) =>
+      attribution.startsWith('The ')
+          ? 'the ${attribution.substring(4)}'
+          : attribution;
 
   Widget _buildProceduralRow(BuildContext context, ThemeData theme) {
     final chairName = speech.inChairName;
@@ -87,31 +170,21 @@ class SpeechBlock extends StatelessWidget {
     }
 
     if (speech.isTabledBy) {
+      // "Moved by" / "Asked by"; the name follows on its own row.
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        child: RichText(
-          text: TextSpan(
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            children: [
-              const TextSpan(text: 'Moved by '),
-              ...highlightedSpans(
-                text: speech.speechText,
-                query: searchQuery,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-                highlightStyle: TextStyle(
-                  backgroundColor: theme.colorScheme.tertiaryContainer,
-                  color: theme.colorScheme.onTertiaryContainer,
-                ),
-              ),
-            ],
+        child: HighlightedText(
+          speech.speechText.trim(),
+          query: searchQuery,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       );
     }
 
     return ProceduralCard(
+      lords: lords,
       speech: speech,
       searchQuery: searchQuery,
       member: member,
@@ -166,48 +239,32 @@ class SpeechBlock extends StatelessWidget {
       );
     }
 
+    // Not a person, so no portrait circle: the words take the width.
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: CircleAvatar(
-              radius: 16,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              child: Icon(
-                Icons.groups_outlined,
-                size: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            HighlightedText(
+              entity,
+              query: searchQuery,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                HighlightedText(
-                  entity,
-                  query: searchQuery,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                HighlightedText(
-                  text,
-                  query: searchQuery,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontStyle: FontStyle.italic,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            HighlightedText(
+              text,
+              query: searchQuery,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontStyle: FontStyle.italic,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -291,7 +348,10 @@ class SpeechBlock extends StatelessWidget {
     final text = speech.speechText.trim();
     final lower = text.toLowerCase();
     final standingOrders =
-        StandingOrderHelpers.detectStandingOrders(text);
+        StandingOrderHelpers.detectStandingOrders(
+      text,
+      house: lords ? 'Lords' : 'Commons',
+    );
 
     final isNegatived =
         lower.contains('negatived') || lower.contains('disagreed');
@@ -333,27 +393,21 @@ class SpeechBlock extends StatelessWidget {
           if (standingOrders.isNotEmpty) ...[
             const SizedBox(height: 4),
             Wrap(
-              spacing: 6,
+              spacing: 8,
               runSpacing: 4,
               children: [
                 for (final order in standingOrders)
-                  ActionChip(
-                    avatar: const Icon(Icons.gavel_outlined, size: 14),
-                    label: Text(
-                      order.shortCode,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                  Tooltip(
+                    message: order.title,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.gavel_outlined, size: 16),
+                      label: Text(order.shortCode),
+                      onPressed: () =>
+                          StandingOrderHelpers.showStandingOrderSheet(
+                        context,
+                        order,
                       ),
                     ),
-                    tooltip: order.title,
-                    onPressed: () =>
-                        StandingOrderHelpers.showStandingOrderSheet(
-                      context,
-                      order,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
               ],
             ),

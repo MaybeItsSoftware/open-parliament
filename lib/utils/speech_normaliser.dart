@@ -1,4 +1,5 @@
 import '../models/speech.dart';
+import 'speech_continuations.dart';
 import 'speech_timecodes.dart';
 
 /// Output of [normaliseSpeeches]: the display-ready list of speeches and the
@@ -22,6 +23,8 @@ class NormalisedTranscript {
 ///  - A contribution's own Hansard `Timecode` also becomes an anchor at its
 ///    position. These are noisy (stale repeats, values from earlier in the
 ///    day), so the anchors are cleaned by [cleanTimeAnchors] before use.
+///  - Follow-on paragraphs are given back to their speaker (see
+///    [attributeContinuations]).
 ///  - Date-heading rows are dropped.
 ///  - Repeated procedural headings (back-to-back duplicates) are collapsed.
 ///  - "Date phrases" matching the sitting [date] are dropped as redundant.
@@ -42,13 +45,23 @@ NormalisedTranscript normaliseSpeeches({
   String? lastProceduralNormalized;
   final redundantDatePhrases = _redundantDatePhrases(date);
 
+  // Position of the last printed time row, so a stale stamp on the speech right
+  // after it can't overwrite it.
+  int? printedIndex;
+  int printedSeconds = 0;
+
+  final items = attributeContinuations(raw);
   int i = 0;
-  while (i < raw.length) {
-    final speech = raw[i];
+  while (i < items.length) {
+    final speech = items[i];
     if (speech.isTimestamp) {
-      final seconds =
-          parseTimecodeToSeconds(speech.timecode ?? speech.speechText);
+      // The printed time is the record; the row's own Timecode is sometimes
+      // left over from the previous item.
+      final seconds = parseTimecodeToSeconds(speech.speechText) ??
+          parseTimecodeToSeconds(speech.timecode ?? '');
       if (seconds != null) {
+        printedIndex = displayIndex;
+        printedSeconds = seconds;
         if (anchors.isNotEmpty && anchors.last.index == displayIndex) {
           anchors[anchors.length - 1] = TimeAnchor(
             index: displayIndex.toDouble(),
@@ -67,7 +80,7 @@ NormalisedTranscript normaliseSpeeches({
       continue;
     }
 
-    if (speech.isDateHeading) {
+    if (speech.isDateHeading || _labelsNextQuestion(items, i)) {
       i++;
       continue;
     }
@@ -103,7 +116,7 @@ NormalisedTranscript normaliseSpeeches({
       }
 
       final mergedCommittee = _mergeCommitteeMembershipLines(
-        raw: raw,
+        raw: items,
         startIndex: i,
         redundantDatePhrases: redundantDatePhrases,
       );
@@ -117,10 +130,13 @@ NormalisedTranscript normaliseSpeeches({
       lastProceduralNormalized = null;
     }
 
-    final ownSeconds = speech.timecode == null
+    // Procedural lines ("[X in the Chair]") often carry the time of whatever
+    // came before them, so only spoken contributions anchor the timeline.
+    final ownSeconds = speech.timecode == null || speech.isProceduralText
         ? null
         : parseTimecodeToSeconds(speech.timecode!);
-    if (ownSeconds != null) {
+    if (ownSeconds != null &&
+        !(printedIndex == displayIndex && ownSeconds < printedSeconds)) {
       anchors.add(
         TimeAnchor(
           index: displayIndex.toDouble(),
@@ -137,6 +153,31 @@ NormalisedTranscript normaliseSpeeches({
     speeches: result,
     anchors: cleanTimeAnchors(anchors),
   );
+}
+
+/// Whether the row at [index] is one of the labels Hansard sets above a Lords
+/// question, "Question" and "Asked by". The question under them names who
+/// asked it, so on screen they are stray words. Anywhere else they stay.
+bool _labelsNextQuestion(List<Speech> items, int index) {
+  bool isLabel(Speech s) {
+    if (s.hasNamedSpeaker) return false;
+    final tag = s.hrsTag.toLowerCase();
+    final text = s.speechText.trim();
+    return (tag == 'hs_debatetype' &&
+            (text == 'Question' || text == 'Questions')) ||
+        (tag == 'hs_tabledby' && text == 'Asked by');
+  }
+
+  final label = items[index];
+  if (!isLabel(label)) return false;
+  for (final next in items.skip(index + 1)) {
+    if (next.isTimestamp || isLabel(next)) continue;
+    return next.debateId == label.debateId &&
+        next.hasNamedSpeaker &&
+        next.isTabledBy &&
+        next.speechText.trimLeft().startsWith('To ask ');
+  }
+  return false;
 }
 
 /// Reduces raw [anchors] (in transcript order) to a strictly increasing
@@ -272,6 +313,8 @@ _MergedProceduralBlock? _mergeCommitteeMembershipLines({
   return _MergedProceduralBlock(
     speech: Speech(
       id: head.id,
+      externalId: head.externalId,
+      uin: head.uin,
       debateId: head.debateId,
       debateTitle: head.debateTitle,
       itemType: head.itemType,

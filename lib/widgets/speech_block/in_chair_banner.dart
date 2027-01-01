@@ -40,29 +40,31 @@ class InChairBanner extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: partyColor, width: 2),
+                if (member != null) ...[
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: partyColor, width: 2),
+                    ),
+                    child: ClipOval(
+                      child: url != null && url.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: url,
+                              width: 36,
+                              height: 36,
+                              fit: BoxFit.cover,
+                              placeholder: (_, __) =>
+                                  _initialsAvatar(theme, partyColor, chairName),
+                              errorWidget: (_, __, ___) =>
+                                  _initialsAvatar(theme, partyColor, chairName),
+                            )
+                          : _initialsAvatar(theme, partyColor, chairName),
+                    ),
                   ),
-                  child: ClipOval(
-                    child: url != null && url.isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: url,
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) =>
-                                _initialsAvatar(theme, partyColor, chairName),
-                            errorWidget: (_, __, ___) =>
-                                _initialsAvatar(theme, partyColor, chairName),
-                          )
-                        : _initialsAvatar(theme, partyColor, chairName),
-                  ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                ],
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,

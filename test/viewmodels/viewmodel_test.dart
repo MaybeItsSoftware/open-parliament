@@ -15,7 +15,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:open_parliament/utils/party_colors.dart' as party_util;
 import 'package:open_parliament/viewmodels/bill_viewmodel.dart';
 import 'package:open_parliament/viewmodels/bills_list_viewmodel.dart';
-import 'package:open_parliament/viewmodels/bills_timeline_viewmodel.dart';
 import 'package:open_parliament/viewmodels/constituency_map_viewmodel.dart';
 import 'package:open_parliament/viewmodels/constituency_viewmodel.dart';
 import 'package:open_parliament/viewmodels/council_history_viewmodel.dart';
@@ -29,6 +28,14 @@ import 'package:open_parliament/viewmodels/transcript_viewmodel.dart';
 // ─── Manual mocks ──────────────────────────────────────────────────────────
 
 class _FakeParliamentaryDataService implements ParliamentaryDataService {
+  @override
+  Future<Speech?> findRepeatedStatementSpeaker({
+    required String date,
+    required String title,
+    required String paragraph,
+  }) async =>
+      null;
+
 
   List<Speech>? cachedSpeechesResult;
 
@@ -255,8 +262,6 @@ class _FakeParliamentaryDataService implements ParliamentaryDataService {
   @override
   Future<int> evictOldSittings() async => 0;
 
-  @override
-  Future<int> clearMapBoundaries() async => 0;
 
   @override
   Future<int> clearCouncilData() async => 0;
@@ -357,6 +362,26 @@ class _FakeParliamentaryDataService implements ParliamentaryDataService {
 }
 
 // ─── DateSelectorViewModel tests ────────────────────────────────────────────
+
+/// Like the real service: a day's debates exist only once its speeches have
+/// been fetched and saved.
+class _SavesDebatesOnFetchService extends _FakeParliamentaryDataService {
+  bool saved = false;
+  bool debatesReadBeforeSave = false;
+
+  @override
+  Future<List<Speech>> getSpeeches(String date) async {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    saved = true;
+    return const <Speech>[];
+  }
+
+  @override
+  Future<List<Debate>> getDebatesForDate(String date) async {
+    if (!saved) debatesReadBeforeSave = true;
+    return const <Debate>[];
+  }
+}
 
 void main() {
   group('DateSelectorViewModel', () {
@@ -950,6 +975,20 @@ void main() {
     });
 
     group('loadDebateFeedWithStatus', () {
+      test('reads debates only after the speeches fetch has saved them',
+          () async {
+        final service = _SavesDebatesOnFetchService();
+        final vm = DateSelectorViewModel(service);
+
+        final result = await vm.loadDebateFeedWithStatus(
+          DateTime(2026, 12, 17),
+          isToday: false,
+        );
+
+        expect(service.debatesReadBeforeSave, isFalse);
+        expect(result.loadFailed, isFalse);
+      });
+
       const realDebate = Debate(
         id: 'd-real',
         title: 'Oral Answers to Questions',
@@ -1254,6 +1293,37 @@ void main() {
         expect(oral.debateId, 'oral');
         expect(oral.contributionCount, 1);
         expect(oral.speakerCount, 1);
+      });
+
+      test('continued paragraphs count towards their speaker\'s words',
+          () async {
+        Speech row(String id, int order, String text, {int? memberId}) =>
+            Speech(
+              id: id,
+              debateId: 'oral',
+              debateTitle: 'Prime Minister',
+              rootDebateId: 'oral',
+              hrsTag: 'hs_Para',
+              memberId: memberId,
+              memberName: memberId == null ? '' : 'Member $memberId',
+              attributedTo: '',
+              speechText: text,
+              orderIndex: order,
+            );
+        fakeService.debatesForDateBuilder = (_) => [commonsHeader, oralAnswers];
+        fakeService.speechesForDateBuilder = (_) => [
+              ...commonsHeaderSpeeches,
+              row('a', 3, 'one two', memberId: 1),
+              row('a2', 4, 'three four five six seven'),
+              row('b', 5, 'one two three four', memberId: 2),
+            ];
+
+        final oral = (await vm.loadDebateFeed(day)).single;
+
+        expect([for (final s in oral.topSpeakers) s.memberId], [1, 2]);
+        expect(oral.topSpeakers.first.wordCount, 7);
+        expect(oral.topSpeakers.first.contributionCount, 1);
+        expect(oral.contributionCount, 2);
       });
 
       test('a Lords header with only a timecode yields its sitting time',
@@ -2435,101 +2505,6 @@ void main() {
     });
   });
 
-  // ─── BillsTimelineViewModel tests ──────────────────────────────────────────
-
-  group('BillsTimelineViewModel', () {
-    late _FakeParliamentaryDataService fakeService;
-
-    setUp(() {
-      fakeService = _FakeParliamentaryDataService();
-    });
-
-    test('load parses timeline items (newest at index 0 for reverse timeline)', () async {
-      fakeService.billsTimelineResult = [
-        {
-          'billId': 101,
-          'shortTitle': 'Newest Act 2026',
-          'currentHouse': 'Commons',
-          'lastUpdate': '2026-05-01T10:00:00',
-          'isAct': true,
-          'currentStage': {'description': 'Royal Assent'},
-        },
-        {
-          'billId': 102,
-          'shortTitle': 'Older Act 2024',
-          'currentHouse': 'Lords',
-          'lastUpdate': '2024-01-01T10:00:00',
-          'isAct': true,
-          'currentStage': {'description': 'Royal Assent'},
-        },
-      ];
-
-      final vm = BillsTimelineViewModel(fakeService);
-      await vm.load();
-
-      expect(vm.bills, hasLength(2));
-      // API order: newest at index 0 (rendered at bottom of reverse ListView)
-      expect(vm.bills[0].id, 101);
-      expect(vm.bills[1].id, 102);
-      expect(vm.actsOnly, isTrue);
-      expect(vm.error, isNull);
-      vm.dispose();
-    });
-
-    test('loadMore appends older items to end of list for reverse ListView', () async {
-      fakeService.billsTimelineResult = List.generate(
-        40,
-        (i) => {
-          'billId': 200 + i,
-          'shortTitle': 'Act 2026 #$i',
-          'currentHouse': 'Commons',
-          'isAct': true,
-        },
-      );
-
-      final vm = BillsTimelineViewModel(fakeService);
-      await vm.load();
-      expect(vm.bills, hasLength(40));
-      expect(vm.hasMore, isTrue);
-
-      fakeService.billsTimelineResult = [
-        {
-          'billId': 999,
-          'shortTitle': 'Older Act 2022',
-          'currentHouse': 'Lords',
-          'isAct': true,
-        },
-      ];
-
-      final added = await vm.loadMore();
-      expect(added, isTrue);
-      expect(vm.bills, hasLength(41));
-      // Older item appended at end of list (rendered higher up in reverse ListView)
-      expect(vm.bills.last.id, 999);
-      vm.dispose();
-    });
-
-    test('setHouseFilter and setSearchQuery trigger reloads', () async {
-      fakeService.billsTimelineResult = [
-        {
-          'billId': 300,
-          'shortTitle': 'Filtered Act',
-          'currentHouse': 'Lords',
-          'isAct': true,
-        },
-      ];
-
-      final vm = BillsTimelineViewModel(fakeService);
-      vm.setHouseFilter('Lords');
-      expect(vm.houseFilter, 'Lords');
-
-      vm.setSearchQuery('Filtered');
-      expect(vm.searchQuery, 'Filtered');
-
-      vm.dispose();
-    });
-  });
-
   group('ConstituencyMapViewModel', () {
     late _FakeParliamentaryDataService fakeService;
 
@@ -2798,22 +2773,33 @@ void main() {
       expect(vm.breakdown.single.label, 'Crossbench');
     });
 
-    test('seats include normalized positions', () async {
-      fakeService.membersResult = const [
-        Member(
-          id: 1,
-          name: 'Alice',
-          party: 'Labour',
-          partyAbbreviation: 'Lab',
-          constituency: 'Cambridge',
-        ),
+    test('seats sit on benches and Others counts the rest', () async {
+      Member mp(int id, String party) => Member(
+            id: id,
+            name: 'M$id',
+            party: party,
+            partyAbbreviation: '',
+            constituency: 'Seat $id',
+          );
+      fakeService.membersResult = [
+        mp(1, 'Labour'),
+        mp(2, 'Labour'),
+        mp(3, 'Conservative'),
+        mp(4, 'Conservative'),
+        mp(5, 'Liberal Democrat'),
+        mp(6, 'Green Party'),
+        mp(7, 'Speaker'),
       ];
 
       await vm.load(HouseType.commons);
 
-      final seat = vm.seats.single;
-      expect(seat.position.dx, inInclusiveRange(0.0, 1.0));
-      expect(seat.position.dy, inInclusiveRange(0.0, 1.0));
+      expect(vm.bench(Bench.government), hasLength(2));
+      expect(vm.bench(Bench.opposition), hasLength(4));
+      expect(vm.bench(Bench.chair).single.member.id, 7);
+      final others = vm.tallies.last;
+      expect(others.label, 'Others');
+      expect(others.count, 2);
+      expect(vm.seats.where((s) => vm.counts(others, s)), hasLength(2));
     });
   });
 

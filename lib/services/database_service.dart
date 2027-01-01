@@ -215,7 +215,7 @@ class DatabaseService {
     final path = await sittingDbPath(date);
     return openDatabase(
       path,
-      version: 6,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE debates (
@@ -232,6 +232,8 @@ class DatabaseService {
             debate_id    TEXT    NOT NULL,
             debate_title TEXT,
             root_debate_id TEXT,
+            external_id  TEXT,
+            uin          TEXT,
             item_type    TEXT,
             hrs_tag      TEXT,
             member_id    INTEGER,
@@ -272,6 +274,17 @@ class DatabaseService {
           // Records when the day was fetched, so a sitting cached while
           // Hansard was still publishing it can be refreshed later.
           await db.execute(_sittingMetaDdl);
+        }
+        if (oldVersion < 7) {
+          // Older rows link to their debate rather than the exact speech.
+          await db.execute(
+            'ALTER TABLE speeches ADD COLUMN external_id TEXT',
+          );
+        }
+        if (oldVersion < 8) {
+          // Left NULL on old rows; the data service re-fetches days whose
+          // questions have no reference number.
+          await db.execute('ALTER TABLE speeches ADD COLUMN uin TEXT');
         }
       },
     );

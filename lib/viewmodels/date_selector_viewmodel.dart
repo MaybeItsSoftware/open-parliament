@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 
 import '../models/debate.dart';
 import '../models/member.dart';
@@ -8,6 +11,7 @@ import '../services/parliamentary_data_service.dart';
 import '../utils/member_lookup_index.dart';
 import '../utils/party_tokens.dart';
 import '../utils/speaker_identity.dart';
+import '../utils/speech_continuations.dart';
 import '../utils/speech_timecodes.dart';
 
 /// A party's share of the contributions in a single debate. [partyToken] is a
@@ -29,9 +33,11 @@ class SpeakerContribution {
   final int contributionCount;
   final int wordCount;
   final String? thumbnailUrl;
+  final int? memberId;
 
   const SpeakerContribution({
     required this.name,
+    this.memberId,
     this.partyToken,
     required this.contributionCount,
     required this.wordCount,
@@ -47,8 +53,15 @@ class _SpeakerAgg {
   String? thumbnailUrl;
   int contributionCount = 0;
   int wordCount = 0;
+  final int? memberId;
+  bool isPrimeMinister = false;
 
-  _SpeakerAgg({required this.name, this.partyToken, this.thumbnailUrl});
+  _SpeakerAgg({
+    required this.name,
+    this.partyToken,
+    this.thumbnailUrl,
+    this.memberId,
+  });
 }
 
 /// One row in the debate feed shown on the landing page for a sitting day.
@@ -75,6 +88,9 @@ class DebateFeedItem {
   /// (capped at 3). May be empty.
   final List<SpeakerContribution> topSpeakers;
 
+  /// The Prime Minister, when this is PMQs and they answered it.
+  final SpeakerContribution? primeMinister;
+
   /// The bill this debate relates to (parsed from [title]), or `null` if the
   /// title doesn't name a bill. Used to deep-link to bills.parliament.uk.
   final String? relatedBillTitle;
@@ -91,8 +107,35 @@ class DebateFeedItem {
     this.contributionCount = 0,
     this.partyBreakdown = const <PartyContribution>[],
     this.topSpeakers = const <SpeakerContribution>[],
+    this.primeMinister,
     this.relatedBillTitle,
   });
+
+  static const String pmqsTitle = "Prime Minister's Questions";
+
+  bool get isPmqs => title == pmqsTitle;
+
+  /// The length in words, such as "25 minutes" or "nearly 4 hours", or an
+  /// empty string when unknown. The duration is an estimate, so anything over
+  /// an hour is rounded.
+  String get lengthLabel {
+    if (durationMinutes <= 0) return '';
+    if (durationMinutes < 60) {
+      return durationMinutes == 1 ? '1 minute' : '$durationMinutes minutes';
+    }
+    var hours = durationMinutes ~/ 60;
+    final rest = durationMinutes % 60;
+    final String qualifier;
+    if (rest < 10) {
+      qualifier = 'about';
+    } else if (rest < 45) {
+      qualifier = 'over';
+    } else {
+      qualifier = 'nearly';
+      hours += 1;
+    }
+    return '$qualifier $hours ${hours == 1 ? 'hour' : 'hours'}';
+  }
 
   String get durationLabel {
     final hoursPart = durationMinutes ~/ 60;
@@ -138,11 +181,15 @@ class DebateFeedResult {
   /// Parliament didn't sit.
   final bool loadFailed;
 
+  /// One sentence saying why, when [loadFailed].
+  final String? failureReason;
+
   const DebateFeedResult({
     required this.items,
     this.sessions = const <SittingSession>[],
     this.isPendingPublication = false,
     this.loadFailed = false,
+    this.failureReason,
   });
 }
 
@@ -152,18 +199,25 @@ class _AssembledFeed {
   final List<DebateFeedItem> items;
   final List<SittingSession> sessions;
   final bool failed;
+  final String? failureReason;
 
   const _AssembledFeed({
     required this.items,
     required this.sessions,
-    this.failed = false,
-  });
+  })  : failed = false,
+        failureReason = null;
 
-  static const failure = _AssembledFeed(
-    items: <DebateFeedItem>[],
-    sessions: <SittingSession>[],
-    failed: true,
-  );
+  _AssembledFeed.failure(Object error)
+      : items = const <DebateFeedItem>[],
+        sessions = const <SittingSession>[],
+        failed = true,
+        failureReason = _describe(error);
+
+  static String _describe(Object error) {
+    if (error is TimeoutException) return 'Hansard took too long to answer.';
+    if (error is ClientException) return 'Check your connection.';
+    return 'Something went wrong while reading Hansard.';
+  }
 }
 
 /// View-model backing the date selector screen.
@@ -400,6 +454,10 @@ class DateSelectorViewModel extends ChangeNotifier {
     return result;
   }
 
+  /// Drops remembered recess dates. A failed lookup reads as "no recess", so
+  /// a retry has to ask again.
+  void forgetRecessDays() => _recessDaysByMonth.clear();
+
   /// Returns true if [day] was scheduled for Parliament to sit — a weekday
   /// not covered by any recess/non-sitting period ([recessDaysInMonth]) —
   /// independent of whether Hansard has actually *published* transcripts
@@ -510,10 +568,6 @@ class DateSelectorViewModel extends ChangeNotifier {
   }) async {
     final date = _formatDate(day);
     try {
-      final speechesFuture = savedSpeeches != null
-          ? Future.value(savedSpeeches)
-          : _service.getSpeeches(date);
-      final debatesFuture = _service.getDebatesForDate(date);
       // Members come from the local cache; resolving party is best-effort and
       // never blocks the feed if it's unavailable. The error handler is
       // attached up front so a failure here is never left unhandled when the
@@ -521,14 +575,15 @@ class DateSelectorViewModel extends ChangeNotifier {
       final membersFuture = _service
           .getMembers()
           .catchError((Object _) => const <Member>[]);
-      // Await both together so neither future's error goes unobserved if the
-      // other one fails first.
-      final (speeches, debates) = await (speechesFuture, debatesFuture).wait;
+      // Speeches first: fetching a day is what saves its debates, so reading
+      // them alongside found an unsaved day empty and skipped past it.
+      final speeches = savedSpeeches ?? await _service.getSpeeches(date);
+      final debates = await _service.getDebatesForDate(date);
       final members = await membersFuture;
       final lookup = members.isEmpty ? null : MemberLookupIndex(members);
       return _assembleDebateFeed(debates, speeches, lookup);
-    } catch (_) {
-      return _AssembledFeed.failure;
+    } catch (error) {
+      return _AssembledFeed.failure(error);
     }
   }
 
@@ -544,7 +599,11 @@ class DateSelectorViewModel extends ChangeNotifier {
   }) async {
     final feed = await _loadAssembledFeed(day);
     if (feed.failed) {
-      return const DebateFeedResult(items: <DebateFeedItem>[], loadFailed: true);
+      return DebateFeedResult(
+        items: const <DebateFeedItem>[],
+        loadFailed: true,
+        failureReason: feed.failureReason,
+      );
     }
     if (feed.items.isNotEmpty || !isToday) {
       return DebateFeedResult(items: feed.items, sessions: feed.sessions);
@@ -587,7 +646,11 @@ class DateSelectorViewModel extends ChangeNotifier {
     final sittingStartSecondsByRoot = <String, int>{};
     final firstDirectTimecodeByRoot = <String, String>{};
     String? currentRoot;
-    for (final speech in speeches) {
+    // The same rows with Hansard's unnamed follow-on paragraphs given back to
+    // their speaker, so their words count towards that person.
+    final attributed = attributeContinuations(speeches);
+    for (var i = 0; i < speeches.length; i++) {
+      final speech = speeches[i];
       if (rootIds.contains(speech.debateId)) {
         currentRoot = speech.debateId;
       }
@@ -625,6 +688,7 @@ class DateSelectorViewModel extends ChangeNotifier {
         contributionCountByRoot[root] =
             (contributionCountByRoot[root] ?? 0) + 1;
         final speakerKey = _speakerKey(speech);
+        final inChair = _chairPattern.hasMatch(speech.attributedTo.trim());
         if (speakerKey != null) {
           (speakerKeysByRoot[root] ??= <String>{}).add(speakerKey);
         }
@@ -636,7 +700,9 @@ class DateSelectorViewModel extends ChangeNotifier {
           final counts = partyCountsByRoot[root] ??= <String, int>{};
           counts[partyToken] = (counts[partyToken] ?? 0) + 1;
         }
-        if (speakerKey != null) {
+        // Whoever is in the chair only keeps order, so isn't a "speaker"
+        // worth picturing.
+        if (speakerKey != null && !inChair) {
           final stats = speakerStatsByRoot[root] ??= <String, _SpeakerAgg>{};
           final agg = stats.putIfAbsent(
             speakerKey,
@@ -644,11 +710,19 @@ class DateSelectorViewModel extends ChangeNotifier {
               name: speakerIdentityFor(speech, member).name,
               partyToken: partyToken,
               thumbnailUrl: member?.thumbnailUrl,
+              memberId: speech.memberId,
             ),
           );
+          if (speech.attributedTo.startsWith('The Prime Minister')) {
+            agg.isPrimeMinister = true;
+          }
           agg.contributionCount += 1;
           agg.wordCount += _wordCount(speech.speechText);
         }
+      } else if (!speech.hasNamedSpeaker && attributed[i].hasNamedSpeaker) {
+        // More of an earlier speech: more words, not another contribution.
+        speakerStatsByRoot[root]?[_speakerKey(attributed[i])]?.wordCount +=
+            _wordCount(speech.speechText);
       }
     }
 
@@ -699,6 +773,7 @@ class DateSelectorViewModel extends ChangeNotifier {
                 contributionCount: contributionCountByRoot[d.id] ?? 0,
                 partyBreakdown: _partyBreakdown(partyCountsByRoot[d.id]),
                 topSpeakers: _topSpeakers(speakerStatsByRoot[d.id]),
+                primeMinister: _primeMinister(speakerStatsByRoot[d.id]),
                 relatedBillTitle: detectBillTitle(d.title),
               ))
           .toList();
@@ -722,6 +797,7 @@ class DateSelectorViewModel extends ChangeNotifier {
             contributionCount: contributionCountByRoot[entry.key] ?? 0,
             partyBreakdown: _partyBreakdown(partyCountsByRoot[entry.key]),
             topSpeakers: _topSpeakers(speakerStatsByRoot[entry.key]),
+            primeMinister: _primeMinister(speakerStatsByRoot[entry.key]),
             relatedBillTitle: detectBillTitle(titleByDebateId[entry.key] ?? ''),
           ),
         )
@@ -857,16 +933,62 @@ class DateSelectorViewModel extends ChangeNotifier {
         if (byContributions != 0) return byContributions;
         return a.name.compareTo(b.name);
       });
-    return [
-      for (final agg in aggs.take(_topSpeakerCount))
-        SpeakerContribution(
-          name: agg.name,
-          partyToken: agg.partyToken,
-          contributionCount: agg.contributionCount,
-          wordCount: agg.wordCount,
-          thumbnailUrl: agg.thumbnailUrl,
-        ),
-    ];
+    return [for (final agg in aggs.take(_topSpeakerCount)) _contribution(agg)];
+  }
+
+  static SpeakerContribution _contribution(_SpeakerAgg agg) =>
+      SpeakerContribution(
+        name: agg.name,
+        memberId: agg.memberId,
+        partyToken: agg.partyToken,
+        contributionCount: agg.contributionCount,
+        wordCount: agg.wordCount,
+        thumbnailUrl: agg.thumbnailUrl,
+      );
+
+  static SpeakerContribution? _primeMinister(Map<String, _SpeakerAgg>? stats) {
+    for (final agg in stats?.values ?? const <_SpeakerAgg>[]) {
+      if (agg.isPrimeMinister) return _contribution(agg);
+    }
+    return null;
+  }
+
+  static final RegExp _chairPattern = RegExp(
+    r'^((Mr|Madam) (Deputy )?Speaker|The (Lord Speaker|Deputy Speaker|'
+    r'Chairman|Chair|Temporary Chair))\b',
+  );
+
+  /// [items] by start time. One without a timecode stays beside its neighbour
+  /// in the same venue's running order instead of dropping to the bottom.
+  static List<DebateFeedItem> inTimeOrder(List<DebateFeedItem> items) {
+    final running = List<DebateFeedItem>.from(items)
+      ..sort((a, b) => a.order.compareTo(b.order));
+    String venue(DebateFeedItem i) => '${i.house}|${i.section}';
+    int? secondsOf(DebateFeedItem i) {
+      final raw = i.startTimecode;
+      return raw == null ? null : parseTimecodeToSeconds(raw);
+    }
+
+    final firstByVenue = <String, int>{};
+    for (final item in running) {
+      final seconds = secondsOf(item);
+      if (seconds != null) firstByVenue.putIfAbsent(venue(item), () => seconds);
+    }
+    final lastByVenue = <String, int>{};
+    final keys = <DebateFeedItem, int>{};
+    for (final item in running) {
+      final key = venue(item);
+      final seconds =
+          secondsOf(item) ?? lastByVenue[key] ?? firstByVenue[key];
+      if (seconds != null) lastByVenue[key] = seconds;
+      // Nothing timed in the whole venue: after everything that is.
+      keys[item] = seconds ?? 24 * 60 * 60;
+    }
+    return running
+      ..sort((a, b) {
+        final byTime = keys[a]!.compareTo(keys[b]!);
+        return byTime != 0 ? byTime : a.order.compareTo(b.order);
+      });
   }
 
   /// A debate is a placeholder when it carries no real speech content —
