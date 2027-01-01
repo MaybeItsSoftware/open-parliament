@@ -20,12 +20,15 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.0'
+          flutter-version: '3.44.9'
           channel: 'stable'
           cache: true
 
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Check Xcode runner (ITMS-90725)
+        run: node --test scripts/xcode-runner.test.mjs
 
       - name: Analyze code
         run: flutter analyze --fatal-infos
