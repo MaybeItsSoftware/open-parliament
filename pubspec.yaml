@@ -1,6 +1,6 @@
 name: open_parliament
 description: Read UK Parliament debates word for word from Hansard, follow MPs and bills, and see who runs your council.
-version: 1.2.0+10200
+version: 1.2.1+10201
 publish_to: none
 
 environment:

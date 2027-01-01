@@ -1,3 +1,14 @@
+## [1.2.1](https://github.com/MaybeItsSoftware/open-parliament/compare/v1.2.0...v1.2.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ios:** build for the simulator under Xcode 27, which has no Intel slice ([2e9cf4f](https://github.com/MaybeItsSoftware/open-parliament/commit/2e9cf4f98ef6742e358012e37a4849b3b10c6fc4))
+* **ios:** build with the iOS 27 SDK (Xcode 27), and launch-check it in CI ([50ad974](https://github.com/MaybeItsSoftware/open-parliament/commit/50ad974007036b1e78803dcdeec30e9f88565d57))
+* **ios:** raise pod targets to iOS 15, the lowest Xcode 27 builds ([07badec](https://github.com/MaybeItsSoftware/open-parliament/commit/07badec0aac1a889b78f4ceb36809ba58fd130af))
+* **ios:** update fastlane so an Xcode 27 upload is not reported as failed ([7d4a786](https://github.com/MaybeItsSoftware/open-parliament/commit/7d4a7866eff609fff017fe2e9463bba224841598))
+* **ios:** use Flutter 3.44.9, which builds under Xcode 27 ([4f6999f](https://github.com/MaybeItsSoftware/open-parliament/commit/4f6999fb2904ab0b082a1f0049ac187edb2fa75e))
+
 # [1.2.0](https://github.com/MaybeItsSoftware/open-parliament/compare/v1.1.0...v1.2.0) (2027-01-01)
 
 
