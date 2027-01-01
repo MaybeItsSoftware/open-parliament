@@ -56,7 +56,11 @@ jobs:
         run: mkdir -p assets/env && echo "SENTRY_DSN=" > assets/env/.env
 
       - name: Build
-        run: flutter build ios --simulator --debug
+        # Verbose into a file: a failing xcodebuild otherwise reports only
+        # "Exited with status code 255".
+        run: |
+          flutter build ios --simulator --debug -v > build.log 2>&1 \
+            || { grep -nE "error:|error -|Error:|xcodebuild: |exit code" build.log | head -60; tail -40 build.log; exit 1; }
 
       - name: Launch in a simulator
         run: |
@@ -76,5 +80,7 @@ jobs:
         if: always()
         with:
           name: ios-check
-          path: launch.png
+          path: |
+            build.log
+            launch.png
           retention-days: 7
