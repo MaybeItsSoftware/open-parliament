@@ -30,7 +30,6 @@ SOURCES OF INFORMATION
 • Council control: https://opencouncildata.co.uk
 • Candidates and councillors: https://candidates.democracyclub.org.uk
 • Boundaries: https://services1.arcgis.com
-• Place search: https://nominatim.openstreetmap.org
 • Maps: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors (https://www.openstreetmap.org/copyright)
 • Standing Orders reference links: https://erskinemay.parliament.uk
 
