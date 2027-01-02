@@ -1,6 +1,8 @@
-• New tab bar: Debates, Search, Bills and Map are now one tap away, with everything else under More
-• Much faster first launch and first open of a day
-• Watch from here: long-press any speech to open the video at the moment it began
-• Days you've already read open instantly. Pull down to check for updates
-• Search now covers all of Hansard, not just days you've opened
-• Older saved days are cleared out automatically to save space
+A complete redesign.
+• New tabs: Debates, Search, Bills and Map, with everything else under More
+• A new debate reader: questions are set apart from answers, and the side bar is a map of the whole debate
+• Select, highlight, share or save any passage
+• Long-press a speech to watch from the moment it began
+• Search covers all of Hansard
+• MPs' registered earnings, gifts, visits and donations
+• Faster to open, and days you have read work offline

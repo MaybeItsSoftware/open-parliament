@@ -24,6 +24,10 @@ on:
         type: choice
         options: [all, ios, android]
         default: all
+      portraits:
+        description: Include the MP portrait cutouts (untick for a public release candidate)
+        type: boolean
+        default: true
 
 # Only one deploy at a time; cancel in-progress runs if a new one lands.
 concurrency:
@@ -143,9 +147,14 @@ jobs:
         run: flutter pub get
 
       - name: Unpack portrait cutouts
+        if: github.event_name != 'workflow_dispatch' || inputs.portraits
         run: bash scripts/unpack-cutouts.sh
         env:
           CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
+
+      - name: Build without portrait cutouts
+        if: github.event_name == 'workflow_dispatch' && !inputs.portraits
+        run: bash scripts/strip-cutouts.sh
 
       - name: Write .env for release build
         run: |
@@ -216,9 +225,14 @@ jobs:
         run: flutter pub get
 
       - name: Unpack portrait cutouts
+        if: github.event_name != 'workflow_dispatch' || inputs.portraits
         run: bash scripts/unpack-cutouts.sh
         env:
           CUTOUTS_KEY: ${{ secrets.CUTOUTS_KEY }}
+
+      - name: Build without portrait cutouts
+        if: github.event_name == 'workflow_dispatch' && !inputs.portraits
+        run: bash scripts/strip-cutouts.sh
 
       - name: Write .env for release build
         run: |
