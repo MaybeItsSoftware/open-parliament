@@ -1,3 +1,10 @@
+## [1.2.2](https://github.com/MaybeItsSoftware/open-parliament/compare/v1.2.1...v1.2.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **member:** keep the constituency map visible when there is no cutout ([8ecfa7b](https://github.com/MaybeItsSoftware/open-parliament/commit/8ecfa7be5d58fa4b18668db12ecf0bd3bc23b779))
+
 ## [1.2.1](https://github.com/MaybeItsSoftware/open-parliament/compare/v1.2.0...v1.2.1) (2027-01-01)
 
 
