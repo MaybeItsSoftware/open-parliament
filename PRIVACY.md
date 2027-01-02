@@ -58,7 +58,8 @@ These third parties process your requests under their own terms and privacy poli
 3. **Democracy Club Candidates API** (`candidates.democracyclub.org.uk`): Used to enrich councillor information with profiles, photos, and contact links.
 4. **ONS Open Geography (ArcGIS)**: Used to load constituency and local authority boundary polygons for maps.
 5. **parliamentlive.tv**: Used to scrape broadcast schedules and search for events.
-6. **Embedded WebViews**: When playing video broadcasts, the App loads `parliamentlive.tv` in a system webview. parliamentlive.tv may use cookies or other tracking mechanisms subject to their own policies.
+6. **OpenFreeMap** (`openfreemap.org`): Used to load the map tiles drawn behind constituency and council boundaries. The requests show which area of the map is being viewed.
+7. **Embedded WebViews**: When playing video broadcasts, the App loads `parliamentlive.tv` in a system webview. parliamentlive.tv may use cookies or other tracking mechanisms subject to their own policies.
 
 ---
 
