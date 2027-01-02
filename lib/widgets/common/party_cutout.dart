@@ -18,6 +18,11 @@ class PartyCutout extends StatelessWidget {
 
   /// Used only by the round fallback.
   final String? imageUrl;
+
+  /// Caps the round fallback and places it, where filling the space would cover
+  /// what is behind. Defaults to filling it at [alignment].
+  final double? fallbackSize;
+  final Alignment? fallbackAlignment;
   final String name;
 
   const PartyCutout({
@@ -28,6 +33,8 @@ class PartyCutout extends StatelessWidget {
     this.alignment = Alignment.bottomCenter,
     this.variant,
     this.imageUrl,
+    this.fallbackSize,
+    this.fallbackAlignment,
     this.name = '',
   });
 
@@ -91,16 +98,19 @@ class PartyCutout extends StatelessWidget {
   Widget _fallback() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side = constraints.biggest.shortestSide;
+        var side = constraints.biggest.shortestSide;
+        if (!side.isFinite) side = 40;
+        final cap = fallbackSize;
+        if (cap != null && cap < side) side = cap;
         return Align(
-          alignment: alignment,
+          alignment: fallbackAlignment ?? alignment,
           widthFactor: constraints.hasBoundedWidth ? null : 1,
           heightFactor: constraints.hasBoundedHeight ? null : 1,
           child: PersonAvatar(
             imageUrl: imageUrl,
             name: name,
             color: colour,
-            size: side.isFinite ? side : 40,
+            size: side,
           ),
         );
       },

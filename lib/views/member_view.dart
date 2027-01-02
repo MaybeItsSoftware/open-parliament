@@ -224,6 +224,11 @@ class _MemberViewState extends State<MemberView> {
                   colour: pColor,
                   imageUrl: member.thumbnailUrl,
                   name: member.name,
+                  // A full-height circle would hide the constituency map.
+                  fallbackSize: vm.constituencyBoundaries.isEmpty ? null : 96,
+                  fallbackAlignment: vm.constituencyBoundaries.isEmpty
+                      ? null
+                      : const Alignment(0.9, 1),
                 ),
               ),
             ],

@@ -39,7 +39,8 @@ void main() {
     CutoutIndex.parse(File('assets/cutouts/index.json').readAsStringSync());
   });
 
-  Future<void> pump(WidgetTester tester, int memberId) async {
+  Future<void> pump(WidgetTester tester, int memberId,
+      {double? fallbackSize}) async {
     final bundle = _FixtureBundle();
     await tester.pumpWidget(
       MaterialApp(
@@ -53,6 +54,7 @@ void main() {
                 memberId: memberId,
                 colour: Colors.red,
                 name: 'Ann Example',
+                fallbackSize: fallbackSize,
               ),
             ),
           ),
@@ -73,6 +75,11 @@ void main() {
     expect(painter.colour, Colors.red);
     expect(find.byType(Image), findsOneWidget);
     expect(find.byType(PersonAvatar), findsNothing);
+  });
+
+  testWidgets('caps the round fallback when asked', (tester) async {
+    await pump(tester, 2, fallbackSize: 32);
+    expect(tester.widget<PersonAvatar>(find.byType(PersonAvatar)).size, 32);
   });
 
   testWidgets('falls back to a round portrait', (tester) async {
